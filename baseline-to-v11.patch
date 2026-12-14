@@ -1,0 +1,3525 @@
+diff --git a/CHANGELOG_V11.md b/CHANGELOG_V11.md
+new file mode 100644
+index 0000000..ebf7c9d
+--- /dev/null
++++ b/CHANGELOG_V11.md
+@@ -0,0 +1,50 @@
++# PEREGRINE GTEx v11 and GRCh38 change log
++
++Baseline is the supplied `peregrine-v7-full-integration-main (1).zip`, ZIP revision `a17157d319bfc88f3eb6278c6457a3cbdec87454`. The source archive includes `baseline-to-v11.patch`, a unified diff against that baseline, including all added tests and documentation.
++
++## Implementation changes
++
++| File and entry point | Change and reason |
++| --- | --- |
++| `run_peregrine_v11.py` · `coordinate_source`, `samples`, `load_tissues` | Added a version-specific entry point and explicit inventory for each human data source, build, coordinate convention and tissue. Checks required assets, named samples, both TAD formats, chain direction and tissue codes. |
++| `run_peregrine_v11.py` · `prepare` | Stages the shared catalog, sample sheets, mapped assays, exon and promoter annotations, and native v11 pairs in a fresh run. Records source checksums, per-track conversion and rejection counts, annotation policy results, GTEx pair counts and prepared file digests. Handles optional per-track embedded coordinate convention and inventories nested GTEx files. Publishes staging as a unit. |
++| `run_peregrine_v11.py` · `check`, `process`, `validate_links`, `main` | Verifies the prepared inventory and hashes, calls the existing processing stages with the v11 input options, and passes all three supporting evidence types to final TAD filtering. Validates the published link schemas, assay codes and enhancer, PANTHER and tissue IDs. Reports zero-link outputs and atomically publishes the result directory and summary counts. Provides prepare, check, process and all modes. |
++| `pre-processing/preprocess/grch38_convert.py` · `ChainLiftOver`, `stage_intervals` | Added offline parsing of UCSC chains, source and target build checks, chromosome normalization, BED and one-based input conventions, gap and orientation handling, unique-placement selection, and per-row rejection logs. Covers enhancer BED4, PSYCHIC BED4, bTAD, tTAD and MANGO. Rebuilds both embedded bTAD boundary coordinates and optionally the tTAD name. Keeps a MANGO pair only when both anchors map. |
++| `pre-processing/preprocess/annotations_v11.py` · `grch38_features`, `prepare_annotations_v11` | Reads an explicitly GRCh38 GTF, accepts GENCODE chromosome labels, validates canonical chromosome bounds, and preserves stable ENSG identifiers including chrY PAR suffixes. Retains all canonical exon features in 1-based closed notation. Produces the common PANTHER-filtered promoter BED with a deterministic transcript rule and records clipping and selection counts. |
++| `pre-processing/preprocess/gtex_v11.py` · `prepare_gtex_v11` | Added Parquet ingestion from an archive or extracted directory, one record stream per tissue, strict schema and release checks, and per-tissue staged output. Preserves original variant IDs and the 1-based variant position without a chr-prefix rewrite on the identifier itself. TAR members are read into a private temporary file. |
++| `pre-processing/requirements-v11.txt` | Adds PyArrow for the v11 input path. Base v7 dependency setup is still usable independently. |
++| `code/eQTL/eqtl.py` · `run_prepared_v11`, `filter_v11_pairs`, `closed_exon_index` | Adds an explicit v11 mode that consumes staged pairs. Checks build, chromosome, tissue and gene labels, applies PANTHER eligibility, and tests every exon of the target gene on the same chromosome. Sends a one-base BED interval to the enhancer intersection, preserves native variant IDs, and writes both original output schemas plus per-tissue QC. SQLite bounds memory for deduplication and distinct-variant counting. Retains the original raw TSV path as the default. |
++| `code/chia_pet/ChIA_PET.py` · `validate_promoters`, `validate_inputs`, `main` | Adds `--promoters` to consume the same checked promoter BED as ordinary TAD. Keeps the legacy six-column input mode and paired-anchor, overlap and output rules. |
++| `code/heirarchicalTAD/heirarchicalTAD.py` · `load_samples`, `hgnc_records`, `approve_symbol_links`, `run_samples` | Adds an explicit sample manifest and HGNC TSV or UniProt mapping input. Uses source labels and tissue keys per sample. Resolves approved symbols through HGNC, UniProt and Ensembl, retaining Caitlin’s intended priority and rejecting ambiguous matches. Preserves source p-values and the PSYCHIC output layout. Keeps the default v7 input discovery path. |
++| `code/tad/TADorder.py` · `domain_rows`, `load_samples`, `prepare_samples` | Generalizes the original Caki2-only formatter to multiple boundary and linear TAD datasets with explicit tissue labels. Qualifies internal domain IDs by sample to prevent cross-experiment joins. Retains midpoint math, score labels and the default v7 behavior. Ordinary TAD in the v11 runner receives promoter windows rather than point annotations. |
++| `compare_link_outputs.py` · `association_root`, `compare_results` | Adds disk-backed comparison of normalized assay link keys. Reads the original result layout and the converted v7 archive’s `associations` layout. Reports matched and unique links, Jaccard similarity and optional row-level differences. Accepts a reviewed one-to-one enhancer ID mapping. |
++| `README.md`, `docs/GRCH38_V11.md`, `peregrine_v11.inputs.example.json` | Adds the run guide, example manifest, coordinate and biological rules, and comparison instructions. |
++| `tests/test_annotations_v11.py` | Checks GRCh38 build declaration, TSS selection and both ChIA annotation inputs. |
++| `tests/test_grch38_convert.py` | Checks a shared locus across assay inputs, mapping ambiguity, chain direction, reverse boundaries, scope validation, paired anchors and preserved source metadata. |
++| `tests/test_gtex_v11.py` | Checks release and schema handling, Parquet/TAR equivalence, tissue validation, true BED overlap edges and own-gene exon filtering. |
++| `tests/test_psychic_v11.py` | Checks sample metadata, p-value placement, identifier priority, ambiguity and source support. |
++| `tests/test_tad_v11.py` | Checks original midpoint behavior, both TAD formats, multiple tissues, and isolation of same-tissue samples with reused domain names. |
++| `tests/test_compare_link_outputs.py` | Checks deduplication, four output schemas, baseline archive layout, optional enhancer remapping, and malformed inputs. |
++| `tests/test_v11_pipeline.py` | Checks coordinate handoff across all assays, checksum drift, mouse and chain rejection, output referential integrity, and a dependency-gated Parquet-to-final-links fixture. |
++
++## Scientific differences to account for in comparison
++
++- Caitlin’s intended own-gene exon exclusion is applied on the same chromosome, and a variant is excluded when it lies in any of that gene’s exons. The archived code can keep a row when it finds a nonoverlapping exon even if another exon contains the variant. The v7 baseline path retains its historical behavior.
++- The GRCh38 annotation uses MANE Select, then Ensembl canonical, then the most upstream transcript, and finally the gene feature. Caitlin’s final result depended on the input BioMart row order. ChIA and ordinary TAD share the same upstream windows in v11.
++- GRCh37 assay intervals projected before overlap can produce different links from GRCh37 overlaps projected after linking. Source coordinate conventions, mapping gap thresholds, GTEx releases, sample inventories and gene and tissue crosswalks can all change counts.
++- PSYCHIC keeps Caitlin’s approved-symbol lookup and corrects fallback control flow when an approved HGNC key has no PANTHER mapping. Ambiguous mappings remain unmatched.
++- The converter permits a reviewable loss of unmapped or ambiguous legacy records. See the rejection report and complete per-track counts for the actual run.
++
++## Validation performed
++
++| Check | Result |
++| --- | --- |
++| Rebuilt source test suite | 35 passed and 3 skipped. The skipped cases require real PyArrow or BEDTools and the full Python runtime. |
++| v7 regression | The original bundled v7 preprocessing test passed. The original v7 launcher also passed shell syntax checking. |
++| Processing source validation | 13 Python entry points and two shell scripts passed the repository’s syntax checks. |
++| All four assay handoffs | A controlled fixture using staged GTEx rows and a substitute for interval intersection reproduced the expected eQTL, PSYCHIC, ChIA-PET and TAD links through the actual processing scripts. |
++| Caitlin Perl fixture comparisons | bTAD and tTAD formatter output matched byte-for-byte in legacy mode. Controlled precomputed-overlap fixtures matched PSYCHIC mapping and reformatting, ChIA partner links and final TAD filtering. Ordinary TAD produced the same unique support links. |
++| Real converted v7 association archive | The comparator read the supplied archive and self-compared 2,451,510 eQTL, 1,029,262 PSYCHIC, 2,886 ChIA-PET and 905,233 TAD link keys. Each result had Jaccard 1.0 and zero side-only links. |
++| Real v7 enhancer catalog reconciliation | The supplied hg19 and hg38 catalogs contain 1,085,794 and 1,085,538 unique IDs, respectively. The 256 missing IDs reconcile exactly with the archive’s unmapped enhancer list. |
++
++A production run on actual GTEx v11 Parquet and the complete GRCh38 input inventory remains unverified. The working environment lacked PyArrow and BEDTools. The converted v7 archive provides the reference catalog and links for comparison. It does not contain the raw data required for a production v11 run.
+diff --git a/README.md b/README.md
+index 4defea9..13b7823 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,7 @@
+ # PEREGRINE V7 preprocessing and full integration
+ 
++For the GTEx v11 and GRCh38 build, use the [v11 input, run and comparison guide](docs/GRCH38_V11.md) and [change log](CHANGELOG_V11.md).
++
+ This branch combines V7 preprocessing and downstream PEREGRINE linking on GRCh37. Run it first with the exact archived exon and TSS annotations, then with the V7-generated annotations and compare the links. Earlier checks found differences in the annotation records. The full link comparison measures their effect.
+ 
+ The root runner reads V7 from `pre-processing/` and the downstream stages from `code/`. It uses a separate workspace for inputs, the Python environment, and results, and stages the files needed by the legacy downstream readers for each run.
+diff --git a/code/chia_pet/ChIA_PET.py b/code/chia_pet/ChIA_PET.py
+index cbff3f9..3c98c4c 100644
+--- a/code/chia_pet/ChIA_PET.py
++++ b/code/chia_pet/ChIA_PET.py
+@@ -229,11 +229,28 @@ def load_samples(manifest, tissues):
+     return samples
+ 
+ 
+-def validate_inputs(repo_root, manifest, genes):
++def validate_promoters(path, panther):
++    gene_ids = set()
++    for number, (chrom, start, end, gene) in rows(path, 4):
++        context = f"{path}:{number}"
++        left, right = interval(chrom, start, end, context)
++        if right - left > 600 or gene not in panther or gene in gene_ids:
++            raise ValueError(f"{context}: expected one PANTHER-mapped promoter of at most 600 bp per gene")
++        gene_ids.add(gene)
++    if not gene_ids:
++        raise ValueError(f"{path}: no promoters")
++
++
++def validate_inputs(repo_root, manifest, genes, *, promoters=None):
+     panther = load_panther(repo_root / "pantherGeneList.txt")
+     tissues = load_tissues(repo_root / "tissuetable_10092018.txt")
+     samples = load_samples(manifest, tissues)
+-    promoter_lines(genes, panther)
++    if (genes is None) == (promoters is None):
++        raise ValueError("Supply exactly one gene table or prepared promoter BED")
++    if promoters is None:
++        promoter_lines(genes, panther)
++    else:
++        validate_promoters(promoters, panther)
+     for number, fields in rows(repo_root / "CREbedDBenhancers_10092018", 4):
+         interval(*fields[:3], f"enhancers:{number}")
+     for _, _, mango in samples:
+@@ -242,8 +259,8 @@ def validate_inputs(repo_root, manifest, genes):
+     return panther, tissues, samples
+ 
+ 
+-def run_workflow(target_path, repo_root, manifest, genes, keep_intermediates=False):
+-    panther, tissues, samples = validate_inputs(repo_root, manifest, genes)
++def run_workflow(target_path, repo_root, manifest, genes, keep_intermediates=False, *, promoters=None):
++    panther, tissues, samples = validate_inputs(repo_root, manifest, genes, promoters=promoters)
+     if shutil.which("bedtools") is None:
+         raise FileNotFoundError("Required command not found: bedtools")
+     target_path.mkdir(parents=True, exist_ok=True)
+@@ -255,8 +272,11 @@ def run_workflow(target_path, repo_root, manifest, genes, keep_intermediates=Fal
+         temporary = tempfile.TemporaryDirectory(prefix=".chia-work-", dir=target_path)
+         work = Path(temporary.name)
+     try:
+-        promoters = work / "TSSgenesbed"
+-        chiageneTSS(genes, promoters, panther)
++        promoter_bed = work / "TSSgenesbed"
++        if promoters is None:
++            chiageneTSS(genes, promoter_bed, panther)
++        elif Path(promoters).resolve() != promoter_bed.resolve():
++            shutil.copyfile(promoters, promoter_bed)
+         combined = work / "linkschia"
+         with combined.open("w", encoding="utf-8") as all_links:
+             for sample, label, mango in samples:
+@@ -268,7 +288,7 @@ def run_workflow(target_path, repo_root, manifest, genes, keep_intermediates=Fal
+                 links = sample_dir / "links"
+                 celltypev2(mango, label, anchors)
+                 bedtoolIntersect(repo_root / "CREbedDBenhancers_10092018", anchors, enhancer_overlap)
+-                bedtoolIntersect(promoters, anchors, gene_overlap)
++                bedtoolIntersect(promoter_bed, anchors, gene_overlap)
+                 chiagenesenhancers(enhancer_overlap, gene_overlap, links, panther, tissues)
+                 with links.open(encoding="utf-8") as source:
+                     shutil.copyfileobj(source, all_links)
+@@ -293,19 +313,24 @@ def main(argv=None):
+     parser.add_argument("target_path", type=Path, help="ChIA output directory, e.g. results/chia_pet")
+     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
+     parser.add_argument("--manifest", type=Path, help="sample TSV; default: chia_pet/samples.tsv")
+-    parser.add_argument("--genes", type=Path, help="Ensembl six-column table; default: chia_pet/hg19genes.txt")
++    annotation = parser.add_mutually_exclusive_group()
++    annotation.add_argument("--genes", type=Path, help="Ensembl six-column table; default: chia_pet/hg19genes.txt")
++    annotation.add_argument("--promoters", type=Path, help="Prepared PANTHER-mapped promoter BED4")
+     parser.add_argument("--check-inputs", action="store_true", help="validate inputs without running BEDTools")
+     parser.add_argument("--keep-intermediates", action="store_true", help="retain anchors, overlaps and per-sample links")
+     args = parser.parse_args(argv)
+     repo = args.repo_root.resolve()
+     manifest = args.manifest.resolve() if args.manifest else repo / "chia_pet" / "samples.tsv"
+-    genes = args.genes.resolve() if args.genes else repo / "chia_pet" / "hg19genes.txt"
++    promoters = args.promoters.resolve() if args.promoters else None
++    genes = None if promoters else (args.genes.resolve() if args.genes else repo / "chia_pet" / "hg19genes.txt")
+     try:
+         if args.check_inputs:
+-            _, _, samples = validate_inputs(repo, manifest, genes)
++            _, _, samples = validate_inputs(repo, manifest, genes, promoters=promoters)
+             print(f"ChIA-PET inputs OK: {len(samples)} sample(s)")
+         else:
+-            run_workflow(args.target_path.resolve(), repo, manifest, genes, args.keep_intermediates)
++            run_workflow(
++                args.target_path.resolve(), repo, manifest, genes, args.keep_intermediates, promoters=promoters
++            )
+     except (OSError, ValueError, subprocess.CalledProcessError, sqlite3.Error) as error:
+         print(f"ERROR: {error}", file=sys.stderr)
+         return 1
+diff --git a/code/eQTL/eqtl.py b/code/eQTL/eqtl.py
+index b57497e..fe54c20 100644
+--- a/code/eQTL/eqtl.py
++++ b/code/eQTL/eqtl.py
+@@ -1,13 +1,21 @@
+-import pandas as pd 
+-import numpy as np
+-from pybedtools import BedTool
++import argparse
++from bisect import bisect_right
++from collections import Counter, defaultdict
++from contextlib import closing
+ import glob
+-import os
+ import gzip
+-import argparse
++import math
++import os
++from pathlib import Path
++import re
++import shutil
++import sqlite3
++import subprocess
++import tempfile
+ 
+ parser = argparse.ArgumentParser()
+ parser.add_argument('target_path')
++parser.add_argument('--prepared-v11', type=Path, help='Directory of staged GTEx v11 significant pairs')
+ 
+ def split(file):
+     '''
+@@ -38,6 +46,8 @@ def trim(file, output_file, tissue):
+     """
+     Select required columns and attach the source tissue.
+     """
++    import pandas as pd
++
+     df = pd.read_csv(file, delimiter='\t', header=0)
+     required = ['variant_id', 'gene_id', 'pval_nominal']
+     missing = [column for column in required if column not in df.columns]
+@@ -147,6 +157,8 @@ def bedtoolIntersect(cred_file, eqtl_file, output_file):
+     '''
+         see if any of the eQTL intersect with the enhancers
+     '''
++    from pybedtools import BedTool
++
+     cred_file_bedtoolFile = BedTool(cred_file)
+     eqtl_file_bedtoolFile = BedTool(eqtl_file)
+ 
+@@ -210,8 +222,257 @@ def concatenate(input_files, output_file, skip_headers=False):
+                 outfile.write(infile.read())
+ 
+ 
++PREPARED_V11_SUFFIX = ".signif_variant_gene_pairs.bed"
++STABLE_GENE = re.compile(r"(ENSG[0-9]+)(?:\.[0-9]+)?(_PAR_Y)?")
++V11_VARIANT = re.compile(r"(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|M|MT)_([1-9][0-9]*)_[ACGTN]+_[ACGTN]+_b38")
++TISSUE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
++SUMMARY_HEADER = "enhancer\tgene\ttissue\tnumber_of_eQTL\tassay\n"
++AUDIT_COLUMNS = (
++    "input", "without_panther", "without_same_chromosome_annotation", "own_exon",
++    "eligible", "enhancer_intersections", "links", "summary_rows",
++)
++
++
++def stable_gene_id(identifier):
++    match = STABLE_GENE.fullmatch(identifier)
++    if match is None:
++        raise ValueError(f"invalid Ensembl gene ID {identifier!r}")
++    return match.group(1) + (match.group(2) or "")
++
++
++def load_v11_panther(path):
++    mapping = {}
++    with path.open(encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            fields = line.rstrip("\r\n").split("\t")
++            if len(fields) < 2 or not fields[0]:
++                raise ValueError(f"{path}:{number}: expected PANTHER ID and Ensembl gene ID")
++            identifier = fields[1]
++            if STABLE_GENE.fullmatch(identifier):
++                mapping[stable_gene_id(identifier)] = fields[0]
++    if not mapping:
++        raise ValueError(f"{path}: no PANTHER mappings with Ensembl gene IDs")
++    return mapping
++
++
++def load_v11_tissues(path):
++    tissues = {}
++    with path.open(encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            fields = line.rstrip("\r\n").split("\t")
++            if len(fields) != 2 or not all(fields):
++                raise ValueError(f"{path}:{number}: expected tissue code and name")
++            code, name = fields
++            name = "_".join(name.split())
++            if name in tissues and tissues[name] != code:
++                raise ValueError(f"{path}:{number}: conflicting codes for tissue {name}")
++            tissues[name] = code
++    return tissues
++
++
++def closed_exon_index(path):
++    """Index merged 1-based closed exon intervals by stable gene and chromosome."""
++    groups = defaultdict(list)
++    with path.open(encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            fields = line.rstrip("\r\n").split("\t")
++            try:
++                chrom, start, end = fields[:3]
++                start, end = int(start), int(end)
++                gene = stable_gene_id(fields[4])
++                if not chrom.startswith("chr") or start < 1 or end < start:
++                    raise ValueError("invalid exon coordinates")
++            except (ValueError, IndexError) as error:
++                raise ValueError(f"{path}:{number}: expected a 1-based closed exon and Ensembl ID") from error
++            groups[(gene, chrom)].append((start, end))
++
++    index = {}
++    for key, exons in groups.items():
++        starts, ends = [], []
++        for start, end in sorted(exons):
++            if ends and start <= ends[-1] + 1:
++                ends[-1] = max(ends[-1], end)
++            else:
++                starts.append(start)
++                ends.append(end)
++        index[key] = (starts, ends)
++    if not index:
++        raise ValueError(f"{path}: no exon records")
++    return index
++
++
++def prepared_pairs(path, tissue):
++    """Verify that every staged point matches its native variant ID and source tissue."""
++    suffix = "_" + tissue
++    with path.open(encoding="utf-8") as source:
++        for number, row in enumerate(source, 1):
++            try:
++                chrom, start, end, variant, payload = row.rstrip("\r\n").split("\t")
++                position = int(start)
++                record = V11_VARIANT.fullmatch(variant)
++                if not record or position < 1 or position != int(end) or position != int(record[2]):
++                    raise ValueError("inconsistent position or variant ID")
++                expected_chrom = "chr" + ("M" if record[1] == "MT" else record[1])
++                if chrom != expected_chrom or not payload.endswith(suffix):
++                    raise ValueError("chromosome or tissue disagrees with staged metadata")
++                gene, pvalue = payload.removesuffix(suffix).rsplit("_", 1)
++                gene = stable_gene_id(gene)
++                probability = float(pvalue)
++                if not math.isfinite(probability) or not 0 <= probability <= 1:
++                    raise ValueError("invalid nominal p-value")
++            except ValueError as error:
++                raise ValueError(f"{path}:{number}: invalid GTEx v11 prepared row: {error}") from error
++            yield row.rstrip("\r\n"), chrom, position, variant, gene, pvalue
++
++
++def filter_v11_pairs(path, tissue, panther, exons, bed, overlaps, unmatched):
++    """Write true BED intervals only for eligible variant/gene pairs."""
++    counts = Counter()
++    for row, chrom, position, variant, gene, pvalue in prepared_pairs(path, tissue):
++        counts["input"] += 1
++        panther_id = panther.get(gene) or panther.get(gene.removesuffix("_PAR_Y"))
++        if panther_id is None:
++            counts["without_panther"] += 1
++            continue
++        intervals = exons.get((gene, chrom))
++        if intervals is None:
++            counts["without_same_chromosome_annotation"] += 1
++            unmatched.write(row + "\n")
++            continue
++        starts, ends = intervals
++        index = bisect_right(starts, position) - 1
++        if index >= 0 and position <= ends[index]:
++            counts["own_exon"] += 1
++            overlaps.write(row + "\n")
++            continue
++        counts["eligible"] += 1
++        # BED4 metadata keeps numeric scores and strands out of optional BED columns.
++        bed.write(f"{chrom}\t{position - 1}\t{position}\t{variant}|{pvalue}|{panther_id}\n")
++    if not counts["input"]:
++        raise ValueError(f"{path}: no prepared significant-pair records")
++    return counts
++
++
++def _v11_intersection_rows(intersections, counts):
++    for row in intersections:
++        fields = row.rstrip("\r\n").split("\t")
++        if len(fields) != 8 or not fields[7]:
++            raise ValueError("eQTL enhancer intersection requires a headerless BED4 catalog")
++        variant, pvalue, panther_id = fields[3].split("|", 2)
++        counts["enhancer_intersections"] += 1
++        yield fields[7], panther_id, variant, pvalue
++
++
++def _write_v11_links(bed, catalog, database_path, tissue_code, counts, links, summary):
++    """Deduplicate hits in a per-tissue database and count distinct variants."""
++    with closing(sqlite3.connect(database_path)) as database:
++        database.execute(
++            "CREATE TABLE links (enhancer TEXT, gene TEXT, variant TEXT, pvalue TEXT, "
++            "PRIMARY KEY (enhancer, gene, variant, pvalue)) WITHOUT ROWID"
++        )
++        if counts["eligible"]:
++            with subprocess.Popen(
++                ["bedtools", "intersect", "-a", str(bed), "-b", str(catalog), "-wa", "-wb"],
++                stdout=subprocess.PIPE, text=True, encoding="utf-8",
++            ) as intersection:
++                try:
++                    database.executemany(
++                        "INSERT OR IGNORE INTO links VALUES (?, ?, ?, ?)",
++                        _v11_intersection_rows(intersection.stdout, counts),
++                    )
++                    status = intersection.wait()
++                except BaseException:
++                    if intersection.poll() is None:
++                        intersection.terminate()
++                    raise
++                if status:
++                    raise subprocess.CalledProcessError(status, intersection.args)
++            database.commit()
++
++        for enhancer, gene, variant, pvalue in database.execute(
++            "SELECT enhancer, gene, variant, pvalue FROM links ORDER BY enhancer, gene, variant, pvalue"
++        ):
++            links.write(f"{enhancer}\t{gene}\t{variant}\t{pvalue}\t{tissue_code}\t2\n")
++            counts["links"] += 1
++        summary.write(SUMMARY_HEADER)
++        for enhancer, gene, count in database.execute(
++            "SELECT enhancer, gene, COUNT(DISTINCT variant) FROM links "
++            "GROUP BY enhancer, gene ORDER BY enhancer, gene"
++        ):
++            summary.write(f"{enhancer}\t{gene}\t{tissue_code}\t{count}\t2\n")
++            counts["summary_rows"] += 1
++
++
++def run_prepared_v11(source, target, reference=Path(".")):
++    """Run the canonical v11 evidence pipeline on staged GRCh38 inputs."""
++    source, target, reference = Path(source), Path(target), Path(reference)
++    files = sorted(source.glob(f"*{PREPARED_V11_SUFFIX}"))
++    if not files:
++        raise FileNotFoundError(f"No prepared GTEx v11 inputs in {source}")
++    if target.exists() and (not target.is_dir() or any(target.iterdir())):
++        raise FileExistsError(f"GTEx v11 results require an empty or new directory: {target}")
++
++    tissues = load_v11_tissues(reference / "tissuetable_10092018.txt")
++    inputs = [(path.name.removesuffix(PREPARED_V11_SUFFIX), path) for path in files]
++    tissue_codes = {}
++    for tissue, path in inputs:
++        if not path.is_file() or not TISSUE_NAME.fullmatch(tissue):
++            raise ValueError(f"Invalid GTEx v11 tissue filename: {path}")
++        if tissue not in tissues:
++            raise ValueError(f"Missing GTEx v11 tissue code for {tissue!r} in tissuetable_10092018.txt")
++        code = tissues[tissue]
++        if code in tissue_codes:
++            raise ValueError(f"GTEx v11 tissues {tissue_codes[code]!r} and {tissue!r} share tissue code {code!r}")
++        tissue_codes[code] = tissue
++
++    panther = load_v11_panther(reference / "pantherGeneList.txt")
++    exons = closed_exon_index(reference / "eQTL" / "exons_genes.txt")
++    catalog = reference / "CREbedDBenhancers_10092018"
++    if shutil.which("bedtools") is None:
++        raise FileNotFoundError("BEDTools is required for GTEx v11 enhancer intersections")
++
++    target.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(prefix=".eqtl-v11-", dir=target.parent) as temporary:
++        temporary = Path(temporary)
++        staged = temporary / "output"
++        staged.mkdir()
++        with (staged / "linksDBeqtl").open("w", encoding="utf-8") as full_links, \
++                (staged / "linksDBnumeqtl").open("w", encoding="utf-8") as full_summary, \
++                (staged / "eqtl_v11_audit.tsv").open("w", encoding="utf-8") as audit:
++            full_summary.write(SUMMARY_HEADER)
++            audit.write("tissue\t" + "\t".join(AUDIT_COLUMNS) + "\n")
++            for tissue, path in inputs:
++                tissue_dir = staged / tissue
++                tissue_dir.mkdir()
++                bed = temporary / "eligible.bed"
++                database_path = temporary / "links.sqlite"
++                with bed.open("w", encoding="utf-8") as eligible, \
++                        (tissue_dir / "overlaps").open("w", encoding="utf-8") as overlaps, \
++                        (tissue_dir / "unmatched").open("w", encoding="utf-8") as unmatched:
++                    counts = filter_v11_pairs(path, tissue, panther, exons, eligible, overlaps, unmatched)
++                links_path = tissue_dir / f"links_{tissue}_eqtl"
++                summary_path = tissue_dir / f"linksnum_{tissue}_eqtl"
++                with links_path.open("w", encoding="utf-8") as links, \
++                        summary_path.open("w", encoding="utf-8") as summary:
++                    _write_v11_links(bed, catalog, database_path, tissues[tissue], counts, links, summary)
++                database_path.unlink()
++                with links_path.open(encoding="utf-8") as rows:
++                    shutil.copyfileobj(rows, full_links)
++                with summary_path.open(encoding="utf-8") as rows:
++                    next(rows)
++                    shutil.copyfileobj(rows, full_summary)
++                audit.write(tissue + "\t" + "\t".join(str(counts[key]) for key in AUDIT_COLUMNS) + "\n")
++                print(f"GTEx v11 {tissue}: {counts['input']:,} pairs, {counts['links']:,} links", flush=True)
++        staged.replace(target)
++
++
+ if __name__ == "__main__":
+     args = parser.parse_args()
++
++    if args.prepared_v11 is not None:
++        run_prepared_v11(args.prepared_v11, args.target_path)
++        raise SystemExit(0)
++
+     target_path = args.target_path
+     os.makedirs(target_path, exist_ok=True)
+ 
+diff --git a/code/heirarchicalTAD/heirarchicalTAD.py b/code/heirarchicalTAD/heirarchicalTAD.py
+index ea44fff..4664c1a 100644
+--- a/code/heirarchicalTAD/heirarchicalTAD.py
++++ b/code/heirarchicalTAD/heirarchicalTAD.py
+@@ -1,15 +1,141 @@
+-import pandas as pd
+-from pybedtools import BedTool
++from collections import defaultdict
++import csv
+ import os
++from pathlib import Path
++import re
+ import shutil
+ import glob
+ import argparse
+ 
+ parser = argparse.ArgumentParser()
+ parser.add_argument('target_path')
++parser.add_argument('--samples', type=Path, help='TSV with sample_id, tissue and path columns')
++parser.add_argument('--hgnc', type=Path, help='Approved HGNC TSV for an explicit sample run')
++
++SAMPLE_FIELDS = ('sample_id', 'tissue', 'path')
++HGNC_FIELDS = (
++    ('HGNC ID', 'Approved symbol', 'UniProt accession', 'Ensembl gene ID'),
++    ('hgnc_id', 'symbol', 'uniprot_ids', 'ensembl_gene_id'),
++)
++
++
++def load_samples(manifest, tissues):
++    samples = {}
++    with manifest.open(encoding='utf-8', newline='') as src:
++        reader = csv.DictReader(src, delimiter='\t')
++        if tuple(reader.fieldnames or ()) != SAMPLE_FIELDS:
++            raise ValueError(f'{manifest}: expected TSV header {SAMPLE_FIELDS}')
++        for row in reader:
++            if None in row or not all(row.values()):
++                raise ValueError(f'{manifest}:{reader.line_num}: expected 3 nonempty fields')
++            sample, tissue, filename = (row[field] for field in SAMPLE_FIELDS)
++            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', sample) or sample in samples:
++                raise ValueError(f'{manifest}:{reader.line_num}: invalid or duplicate sample ID {sample!r}')
++            tissue = tissue.replace(' ', '_')
++            if not tissues.get(tissue):
++                raise ValueError(f'{manifest}:{reader.line_num}: no tissue code for {tissue!r}')
++            path = manifest.parent / filename
++            if not path.is_file():
++                raise FileNotFoundError(f'{manifest}:{reader.line_num}: PSYCHIC BED not found: {path}')
++            samples[sample] = (tissue, path)
++    if not samples:
++        raise ValueError(f'{manifest}: no PSYCHIC samples')
++    return samples
++
++
++def hgnc_records(path):
++    """Read Caitlin's approved-symbol export or the HGNC complete-set TSV."""
++    with path.open(encoding='utf-8-sig', newline='') as src:
++        rows = csv.DictReader(src, delimiter='\t')
++        columns = set(rows.fieldnames or ())
++        fields = next((names for names in HGNC_FIELDS if set(names) <= columns), None)
++        if fields is None:
++            raise ValueError(f'{path}: HGNC TSV missing required columns {HGNC_FIELDS}')
++        for row in rows:
++            if None in row or any(row[field] is None for field in fields):
++                raise ValueError(f'{path}:{rows.line_num}: malformed HGNC row')
++            status = (row.get('Status') or row.get('status') or 'Approved').strip()
++            if status.casefold() != 'approved':
++                continue
++            hgnc, symbol, uniprot, ensg = (row[field].strip() for field in fields)
++            if not re.fullmatch(r'HGNC:[0-9]+', hgnc) or not symbol:
++                raise ValueError(f'{path}:{rows.line_num}: expected HGNC ID and approved symbol')
++            yield hgnc, symbol, uniprot, ensg.split('.')[0]
++
++
++def uniprot_records(path):
++    """Only assign accessions with an unambiguous symbol and identity."""
++    entries = defaultdict(lambda: defaultdict(set))
++    with path.open(encoding='utf-8') as src:
++        for number, line in enumerate(src, 1):
++            if not line.strip():
++                continue
++            fields = line.rstrip('\r\n').split('\t', 2)
++            if len(fields) != 3 or not all(fields):
++                raise ValueError(f'{path}:{number}: expected UniProt accession, ID type and value')
++            accession, kind, value = fields
++            if kind in ('Gene_Name', 'HGNC', 'Ensembl'):
++                entries[accession][kind].add(value.split('.')[0] if kind == 'Ensembl' else value)
++    for accession, fields in entries.items():
++        symbols, hgnc, ensg = fields['Gene_Name'], fields['HGNC'], fields['Ensembl']
++        if len(symbols) == 1 and len(hgnc) <= 1 and len(ensg) <= 1:
++            yield next(iter(hgnc), ''), next(iter(symbols)), accession, next(iter(ensg), '')
++
++
++def v11_panther_lookup(path):
++    lookup = defaultdict(set)
++    with path.open(encoding='utf-8') as src:
++        for number, line in enumerate(src, 1):
++            fields = line.rstrip('\r\n').split('\t')
++            if len(fields) < 2 or not all(fields[:2]):
++                raise ValueError(f'{path}:{number}: expected PANTHER long ID and Ensembl ID')
++            long_id, ensg = fields[:2]
++            lookup[ensg.split('.')[0]].add(long_id)
++            for identifier in long_id.split('|')[1:]:
++                if identifier.startswith('HGNC='):
++                    lookup[identifier].add(long_id)
++                elif identifier.startswith('UniProtKB='):
++                    lookup[identifier.split('=', 1)[1]].add(long_id)
++    if not lookup:
++        raise ValueError(f'{path}: no PANTHER mappings')
++    return lookup
++
++
++def approve_symbol_links(records, panther_lookup, normalized_output):
++    """Resolve approved symbols in HGNC, UniProt, Ensembl priority."""
++    candidates = {}
++    with normalized_output.open('w', encoding='utf-8', newline='') as dst:
++        writer = csv.writer(dst, delimiter='\t', lineterminator='\n')
++        writer.writerow(('HGNC ID', 'symbol', 'UniProt', 'Ensembl gene ID'))
++        for hgnc, symbol, uniprot, ensg in records:
++            writer.writerow((hgnc, symbol, uniprot, ensg))
++            group = candidates.setdefault(symbol, [set(), set(), set()])
++            if hgnc:
++                group[0].add(hgnc.replace('HGNC:', 'HGNC=', 1))
++            group[1].update(accession for accession in re.split(r'[|;,\s]+', uniprot) if accession)
++            if ensg:
++                group[2].add(ensg)
++    if not candidates:
++        raise ValueError('No eligible gene symbols in PSYCHIC ID mapping')
++    approved = {}
++    ambiguous = 0
++    for symbol, groups in candidates.items():
++        for identifiers in groups:
++            matches = {hit for identifier in identifiers for hit in panther_lookup.get(identifier, ())}
++            if matches:
++                if len(matches) == 1:
++                    approved[symbol] = next(iter(matches))
++                else:
++                    ambiguous += 1
++                break
++    print(f'PSYCHIC symbol mapping: {len(approved)} resolved, {ambiguous} ambiguous, '
++          f'{len(candidates) - len(approved) - ambiguous} unmatched', flush=True)
++    return set(candidates), approved
+ 
+ 
+ def idmapping_processing(id_output_file):
++    import pandas as pd
++
+     mapping = {}
+     with open('heirarchicalTAD/UP000005640_9606.idmapping', 'r') as file:
+         for line in file:
+@@ -45,6 +171,8 @@ def nonegvalues(input_file, output_file, out_file):
+ 
+ 
+ def bedtoolIntersect(cred_file, eqtl_file, output_file):
++    from pybedtools import BedTool
++
+     cred_file_bedtoolFile = BedTool(cred_file)
+     eqtl_file_bedtoolFile = BedTool(eqtl_file)
+ 
+@@ -54,22 +182,24 @@ def bedtoolIntersect(cred_file, eqtl_file, output_file):
+             out.write(str(elt))
+ 
+ 
+-def HGNC2PANTH(input_file, output_file, hgnc_file, unmatched_file, tissue_name):
+-    HGNC_mapping = open(hgnc_file, 'r')
+-    lines = HGNC_mapping.readlines()
+-    HGNC_mapping.close()
+-
+-    hash1 = {}
+-    hash2 = {}
+-    hash3 = {}
+-    for line in lines[1:]:
+-        hgnc, symbol, uniprot, ensg,  = line.strip().split('\t')
+-        hgncid = hgnc.split(':')[1]
+-        hgncid = 'HGNC=' + hgncid
+-        hash1[symbol] = hgncid
+-        hash2[symbol] = uniprot
+-        hash3[symbol] = ensg
+-
++def HGNC2PANTH(input_file, output_file, hgnc_file, unmatched_file, tissue_name, resolved=None):
++    if resolved is None:
++        candidates = {}
++        with open(hgnc_file, 'r') as src:
++            next(src)
++            for line in src:
++                hgnc, symbol, uniprot, ensg = line.strip().split('\t')
++                hgncid = hgnc.split(':')[1]
++                candidates[symbol] = ('HGNC=' + hgncid, uniprot, ensg)
++        mapped = {}
++        for symbol, identifiers in candidates.items():
++            for identifier in identifiers:
++                if identifier in panth:
++                    mapped[symbol] = panth[identifier]
++                    break
++        known_symbols = candidates
++    else:
++        known_symbols, mapped = resolved
+ 
+     with open(input_file, 'r') as input, open(output_file, 'w') as out, open(unmatched_file, 'w') as unmatched:
+         for line in input:
+@@ -79,14 +209,11 @@ def HGNC2PANTH(input_file, output_file, hgnc_file, unmatched_file, tissue_name):
+             gene = mix_split[0]
+             pvalue = mix_split[2]
+ 
+-            if gene in hash1:
+-                for candidate in (hash1[gene], hash2[gene], hash3[gene]):
+-                    if candidate in panth:
+-                        panthid = panth[candidate]
+-                        out.write(f'{echr}\t{estart}\t{eend}\t{enhID}\t{pchr}\t{pstart}\t{pend}\t{panthid}\t{pvalue}\t{tissue_name}\n')
+-                        break
+-                else:
+-                    unmatched.write(f'1\t{line}\n')
++            if gene in mapped:
++                panthid = mapped[gene]
++                out.write(f'{echr}\t{estart}\t{eend}\t{enhID}\t{pchr}\t{pstart}\t{pend}\t{panthid}\t{pvalue}\t{tissue_name}\n')
++            elif gene in known_symbols:
++                unmatched.write(f'1\t{line}\n')
+             else:
+                 unmatched.write(f'2\t{line}\n')
+ 
+@@ -104,17 +231,18 @@ def reformat(input_file, output_file):
+             out.write(key + '\n')
+ 
+ 
+-def tissuesReplace(input_file, output_file):
++def tissuesReplace(input_file, output_file, tissue_map=None):
+     '''
+         Replace the tissues and cell types with their codes
+     '''
++    tissue_map = tissues if tissue_map is None else tissue_map
+     with open(input_file, 'r') as tss_file, open(output_file, 'w') as out:
+         for line in tss_file:
+             line_split = line.strip().split('\t')
+             enhID = line_split[3]
+             gene = line_split[4]
+             tissue = line_split[5]
+-            tissue_code = tissues.get(tissue, '')
++            tissue_code = tissue_map.get(tissue, '')
+             pval = line_split[-1]
+             assay = 4
+             out.write(f"{enhID}\t{gene}\t{tissue_code}\t{pval}\t{assay}\n")
+@@ -126,17 +254,54 @@ def concatenate(input_files, output_file):
+     '''
+     with open(output_file, 'w') as outfile:
+         for file_name in input_files:
+-            infile = open(file_name, 'r')
+-            outfile.write(infile.read())
+-            infile.close()
++            with open(file_name, 'r') as infile:
++                shutil.copyfileobj(infile, outfile)
++
++
++def run_samples(root, manifest, hgnc, tissue_map):
++    samples = load_samples(manifest, tissue_map)
++    records = hgnc_records(hgnc) if hgnc else uniprot_records(Path('heirarchicalTAD/UP000005640_9606.idmapping'))
++    normalized = root / 'resultsHGNC.txt'
++    resolved = approve_symbol_links(records, v11_panther_lookup(Path('pantherGeneList.txt')), normalized)
++    db_files = []
++    for sample, (tissue, path) in samples.items():
++        folder = root / 'samples' / sample
++        folder.mkdir(parents=True, exist_ok=True)
++        cleaned = folder / 'predictions.bed'
++        intersected = folder / 'intersect.tsv'
++        mapped = folder / 'mapped.tsv'
++        formatted = folder / 'formatted.tsv'
++        database = folder / 'links.tsv'
++        nonegvalues(path, cleaned, folder / 'negative.tsv')
++        bedtoolIntersect('CREbedDBenhancers_10092018', cleaned, intersected)
++        HGNC2PANTH(intersected, mapped, normalized, folder / 'unmatched.tsv', tissue, resolved=resolved)
++        reformat(mapped, formatted)
++        tissuesReplace(formatted, database, tissue_map)
++        db_files.append(database)
++    concatenate(db_files, root / 'PSYCHIClinksDB')
+ 
+ 
+ if __name__ == "__main__":
+ 
+     args = parser.parse_args()
++    if args.hgnc and not args.samples:
++        parser.error('--hgnc requires --samples')
+     target_path = args.target_path
+     os.makedirs(target_path, exist_ok=True)
+ 
++    tissues = {}
++    with open('tissuetable_10092018.txt', 'r') as tissue_file:
++        for line in tissue_file:
++            line_split = line.strip().split('\t')
++            tissueID = line_split[0]
++            tissue = line_split[1]
++            tissue = tissue.replace(' ', '_')
++            tissues[tissue] = tissueID
++
++    if args.samples:
++        run_samples(Path(target_path), args.samples, args.hgnc, tissues)
++        raise SystemExit(0)
++
+     panth = {}
+     with open('pantherGeneList.txt', 'r') as panth_mapping:
+         for line in panth_mapping:
+@@ -150,15 +315,6 @@ if __name__ == "__main__":
+             panth[uniprotkb] = longID
+             panth[ensg] = longID
+ 
+-    tissues = {}
+-    with open('tissuetable_10092018.txt', 'r') as tissue_file:
+-        for line in tissue_file:
+-            line_split = line.strip().split('\t')
+-            tissueID = line_split[0]
+-            tissue = line_split[1]
+-            tissue = tissue.replace(' ', '_')
+-            tissues[tissue] = tissueID
+-
+     id_output_file = os.path.join(target_path, 'resultsHGNC.txt')
+     idmapping_processing(id_output_file)
+ 
+diff --git a/code/tad/TADorder.py b/code/tad/TADorder.py
+index 511303f..b0340a8 100644
+--- a/code/tad/TADorder.py
++++ b/code/tad/TADorder.py
+@@ -1,57 +1,110 @@
+-from math import floor, ceil
++"""Prepare boundary and linear TAD intervals for the shared overlap stages."""
++
+ import argparse
+-import os
++import csv
++from math import ceil, floor
++from pathlib import Path
++import re
++import sys
++import tempfile
++
++
++SAMPLE_COLUMNS = ("kind", "sample_id", "tissue", "path")
++SAMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
++OUTPUTS = {"btad": "bTADorder", "ttad": "tTADorder"}
++
++
++def domain_rows(input_file, cell_type, kind, sample_id=None):
++    with open(input_file, encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            try:
++                chrom, start, end, location, pvalue = line.strip().split("\t")
++                if kind == "btad":
++                    left, right = location.split("___")[:2]
++                    left_start, left_end = left.split("|")[2].split(":")[1].split("-")
++                    right_start, right_end = right.split("|")[2].split(":")[1].split("-")
++                    start = floor((int(left_start) + int(left_end)) / 2)
++                    end = ceil((int(right_start) + int(right_end)) / 2)
++            except (IndexError, ValueError) as error:
++                raise ValueError(f"{input_file}:{number}: malformed {kind} interval") from error
++            if sample_id is not None:
++                # Intersections use this exact key to join enhancers to genes within one sample.
++                location = f"{sample_id}::{location}"
++            yield f"{chrom}\t{start}\t{end}\t{location}\t{pvalue}|{cell_type}\n"
++
++
++def write_domains(output, input_file, cell_type, kind, sample_id=None):
++    rows = domain_rows(input_file, cell_type, kind, sample_id)
++    output.writelines(sorted(set(rows)) if kind == "btad" else rows)
+ 
+-parser = argparse.ArgumentParser()
+-parser.add_argument('target_path')
+ 
+ def bTADoverlap(input_file, output_file, cell_type):
+-    tad_file = open(input_file, 'r')
+-    tad_lines = tad_file.readlines()
+-    tad_file.close()
+-
+-    hash = {}
+-    for line in tad_lines:
+-        chr, start1, end1, location, pval = line.strip().split('\t')
+-        score = pval + '|' + cell_type
+-        location_split = location.split('___')
+-        one = location_split[0]
+-        two = location_split[1]
+-        three = one.split('|')[2]
+-        four = two.split('|')[2]
+-        five = three.split(':')[1]
+-        six = four.split(':')[1]
+-        s1, s2 = five.split('-')
+-        e1, e2 = six.split('-')
+-        start = floor((int(s1) + int(s2))/2)
+-        end = ceil((int(e1) + int(e2))/2)
+-        total = f"{chr}\t{start}\t{end}\t{location}\t{score}"
+-        hash[total] = 1
+-
+-    out = open(output_file, 'w')
+-    for key in sorted(hash.keys()):
+-        out.write(key + '\n')
+-    out.close()
++    rows = sorted(set(domain_rows(input_file, cell_type, "btad")))
++    with open(output_file, "w", encoding="utf-8") as output:
++        output.writelines(rows)
++
+ 
+ def tTADOverlap(input_file, output_file, cell_type):
+-    tad_file = open(input_file, 'r')
+-    tad_lines = tad_file.readlines()
+-    tad_file.close()
++    rows = list(domain_rows(input_file, cell_type, "ttad"))
++    with open(output_file, "w", encoding="utf-8") as output:
++        output.writelines(rows)
+ 
+-    out = open(output_file, 'w')
+ 
+-    for line in tad_lines:
+-        chr, start, end, location, pval = line.strip().split('\t')
+-        score = pval + '|' + cell_type
+-        out.write(f"{chr}\t{start}\t{end}\t{location}\t{score}\n")
+-    out.close()
++def load_samples(manifest):
++    samples = []
++    seen = set()
++    with manifest.open(encoding="utf-8", newline="") as source:
++        reader = csv.reader(source, delimiter="\t")
++        if tuple(next(reader, ())) != SAMPLE_COLUMNS:
++            raise ValueError(f"{manifest}: expected header " + "\t".join(SAMPLE_COLUMNS))
++        for fields in reader:
++            if len(fields) != 4 or not all(fields):
++                raise ValueError(f"{manifest}:{reader.line_num}: expected four nonempty fields")
++            kind, sample_id, tissue, file_path = fields
++            if kind not in OUTPUTS or not SAMPLE_ID.fullmatch(sample_id) or (kind, sample_id) in seen:
++                raise ValueError(f"{manifest}:{reader.line_num}: invalid TAD kind or invalid/duplicate sample ID")
++            if "|" in tissue or any(char.isspace() for char in tissue):
++                raise ValueError(f"{manifest}:{reader.line_num}: invalid tissue key {tissue!r}")
++            path = manifest.parent / file_path
++            if not path.is_file():
++                raise FileNotFoundError(f"{manifest}:{reader.line_num}: no TAD file at {path}")
++            samples.append((kind, sample_id, tissue, path))
++            seen.add((kind, sample_id))
++    if {sample[0] for sample in samples} != set(OUTPUTS):
++        raise ValueError(f"{manifest}: supply at least one btad and one ttad sample")
++    return samples
+ 
+ 
+-if __name__ == "__main__":
++def prepare_samples(target_path, manifest):
++    samples = load_samples(manifest)
++    with tempfile.TemporaryDirectory(prefix=".tad-order-", dir=target_path) as temporary:
++        work = Path(temporary)
++        with (work / OUTPUTS["btad"]).open("w", encoding="utf-8") as boundary, \
++                (work / OUTPUTS["ttad"]).open("w", encoding="utf-8") as linear:
++            output = {"btad": boundary, "ttad": linear}
++            for kind, sample, tissue, path in samples:
++                write_domains(output[kind], path, tissue, kind, sample)
++        for name in OUTPUTS.values():
++            (work / name).replace(target_path / name)
+ 
+-    args = parser.parse_args()
+-    target_path = args.target_path
+-    os.makedirs(target_path, exist_ok=True)
+ 
+-    bTADoverlap('tad/ENCFF274VJU.bed', os.path.join(target_path, 'bTADorder'), 'Caki2')
+-    tTADOverlap('tad/ENCFF588KUZ.bed', os.path.join(target_path, 'tTADorder'), 'Caki2')
+\ No newline at end of file
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("target_path", type=Path)
++    parser.add_argument("--samples", type=Path, help="TSV with kind, sample_id, tissue and path")
++    args = parser.parse_args(argv)
++    try:
++        args.target_path.mkdir(parents=True, exist_ok=True)
++        if args.samples is not None:
++            prepare_samples(args.target_path, args.samples)
++        else:
++            bTADoverlap("tad/ENCFF274VJU.bed", args.target_path / "bTADorder", "Caki2")
++            tTADOverlap("tad/ENCFF588KUZ.bed", args.target_path / "tTADorder", "Caki2")
++    except (OSError, ValueError) as error:
++        print(f"ERROR: {error}", file=sys.stderr)
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/compare_link_outputs.py b/compare_link_outputs.py
+new file mode 100644
+index 0000000..f91036d
+--- /dev/null
++++ b/compare_link_outputs.py
+@@ -0,0 +1,272 @@
++#!/usr/bin/env python3
++"""Compare enhancer–gene–tissue links from a converted v7 run and a v11 run."""
++
++import argparse
++from contextlib import ExitStack, closing, contextmanager
++from dataclasses import dataclass
++import json
++from pathlib import Path
++import sqlite3
++import sys
++import tempfile
++
++
++@dataclass(frozen=True)
++class LinkFile:
++    path: str
++    fields: int
++    tissue_column: int
++    assay: str
++    header: tuple = ()
++
++
++EQTL_SUMMARY = LinkFile("eQTL/linksDBnumeqtl", 5, 2, "2", (
++    "enhancer", "gene", "tissue", "number_of_eQTL", "assay",
++))
++EQTL_DETAIL = LinkFile("eQTL/linksDBeqtl", 6, 4, "2")
++ASSAYS = {
++    "eQTL": (EQTL_SUMMARY, EQTL_DETAIL),
++    "PSYCHIC": (LinkFile("heirarchicalTAD/PSYCHIClinksDB", 5, 2, "4"),),
++    "ChIA-PET": (LinkFile("chia_pet/linksDBchia", 4, 2, "1"),),
++    "TAD": (LinkFile("tad/linksDBtad", 4, 2, "3"),),
++}
++KEY_FIELDS = ("enhancer_id", "panther_gene_id", "tissue_id", "assay")
++MAP_HEADER = ("v7_enhancer_id", "v11_enhancer_id")
++
++
++def tsv_rows(path):
++    first_row = True
++    with path.open(encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            if line.rstrip("\r\n") == "":
++                continue
++            fields = tuple(line.rstrip("\r\n").split("\t"))
++            yield number, fields, first_row
++            first_row = False
++
++
++def load_enhancer_map(path):
++    old_to_new = {}
++    new_to_old = {}
++    if path is None:
++        return old_to_new, new_to_old
++    for number, fields, first_row in tsv_rows(path):
++        if first_row and fields == MAP_HEADER:
++            continue
++        if len(fields) != 2 or any(not field or any(ch.isspace() for ch in field) for field in fields):
++            raise ValueError(f"{path}:{number}: expected two nonempty enhancer IDs separated by a tab")
++        old, new = fields
++        if old in old_to_new or new in new_to_old:
++            raise ValueError(f"{path}:{number}: enhancer map must contain unique v7 and v11 IDs")
++        old_to_new[old] = new
++        new_to_old[new] = old
++    if not old_to_new:
++        raise ValueError(f"{path}: enhancer map is empty")
++    return old_to_new, new_to_old
++
++
++def association_root(root):
++    root = Path(root)
++    nested = root / "associations"
++    has_direct_links = any(
++        (root / candidate.path).is_file()
++        for candidates in ASSAYS.values()
++        for candidate in candidates
++    )
++    return nested if nested.is_dir() and not has_direct_links else root
++
++
++def choose_link_file(root, candidates):
++    for candidate in candidates:
++        path = root / candidate.path
++        if path.is_file():
++            return path, candidate
++    expected = " or ".join(candidate.path for candidate in candidates)
++    raise FileNotFoundError(f"{root}: expected {expected}")
++
++
++def read_keys(path, layout):
++    for number, fields, first_row in tsv_rows(path):
++        if first_row and fields == layout.header:
++            continue
++        if len(fields) != layout.fields or not all(fields):
++            raise ValueError(f"{path}:{number}: expected {layout.fields} nonempty tab-separated fields")
++        assay = fields[-1]
++        if assay != layout.assay:
++            raise ValueError(f"{path}:{number}: expected assay {layout.assay}, found {assay!r}")
++        enhancer, gene = fields[:2]
++        tissue = fields[layout.tissue_column]
++        if any(ch.isspace() for field in (enhancer, gene, tissue) for ch in field):
++            raise ValueError(f"{path}:{number}: whitespace in an enhancer ID, gene ID, or tissue ID")
++        yield enhancer, gene, tissue
++
++
++def load_links(database, path, layout, mask, remap=None):
++    count = 0
++    remapped = 0
++
++    def records():
++        nonlocal count, remapped
++        for enhancer, gene, tissue in read_keys(path, layout):
++            count += 1
++            comparison_id = enhancer if remap is None else remap(enhancer)
++            remapped += comparison_id != enhancer
++            yield comparison_id, gene, tissue, mask
++
++    with database:
++        database.executemany(
++            """
++            INSERT INTO links VALUES (?, ?, ?, ?)
++            ON CONFLICT(enhancer, gene, tissue) DO UPDATE
++                SET presence = links.presence | excluded.presence
++                WHERE links.presence != (links.presence | excluded.presence)
++            """,
++            records(),
++        )
++    return count, remapped
++
++
++def compare_assay(database, assay_name, v7_file, v11_file, remap, sample_limit, differences):
++    with database:
++        database.execute("""
++            CREATE TABLE links (
++                enhancer TEXT, gene TEXT, tissue TEXT, presence INTEGER NOT NULL,
++                PRIMARY KEY (enhancer, gene, tissue)
++            ) WITHOUT ROWID
++        """)
++    v7_path, v7_layout = v7_file
++    v11_path, v11_layout = v11_file
++    v7_rows, v7_remapped = load_links(database, v7_path, v7_layout, 1, remap)
++    v11_rows, _ = load_links(database, v11_path, v11_layout, 2)
++    counts = dict(database.execute("SELECT presence, COUNT(*) FROM links GROUP BY presence"))
++    v7_only, v11_only, shared = (counts.get(mask, 0) for mask in (1, 2, 3))
++    union = v7_only + v11_only + shared
++
++    examples = {"v7_only": [], "v11_only": []}
++    for mask, side in ((1, "v7_only"), (2, "v11_only")):
++        query = "SELECT enhancer, gene, tissue FROM links WHERE presence = ? ORDER BY enhancer, gene, tissue"
++        limit = -1 if differences is not None else sample_limit
++        rows = database.execute(query + " LIMIT ?", (mask, limit))
++        for enhancer, gene, tissue in rows:
++            key = (enhancer, gene, tissue, v7_layout.assay)
++            if len(examples[side]) < sample_limit:
++                examples[side].append(dict(zip(KEY_FIELDS, key)))
++            if differences is not None:
++                differences.write("\t".join((assay_name, side) + key) + "\n")
++
++    return {
++        "v7_file": v7_layout.path,
++        "v11_file": v11_layout.path,
++        "v7_rows": v7_rows,
++        "v11_rows": v11_rows,
++        "v7_remapped_rows": v7_remapped,
++        "v7_unique": v7_only + shared,
++        "v11_unique": v11_only + shared,
++        "shared": shared,
++        "v7_only": v7_only,
++        "v11_only": v11_only,
++        "jaccard": shared / union if union else None,
++        "difference_examples": examples,
++    }
++
++
++def compare_results(v7_root, v11_root, *, enhancer_map=None, sample_limit=5, differences=None):
++    if sample_limit < 0:
++        raise ValueError("sample limit must be nonnegative")
++    v7_root, v11_root = association_root(v7_root), association_root(v11_root)
++    old_to_new, new_to_old = load_enhancer_map(Path(enhancer_map) if enhancer_map else None)
++    observed_new = {}
++
++    def remap(enhancer):
++        mapped = old_to_new.get(enhancer, enhancer)
++        # Check both explicit renames and collisions with IDs that retain their names.
++        if mapped in new_to_old:
++            first = observed_new.setdefault(mapped, enhancer)
++            if first != enhancer:
++                raise ValueError(f"v7 enhancer IDs {first!r} and {enhancer!r} both map to {mapped!r}")
++        return mapped
++
++    if differences is not None:
++        differences.write("\t".join(("branch", "side") + KEY_FIELDS) + "\n")
++    report = {
++        "key_fields": KEY_FIELDS,
++        "v7_results": str(v7_root),
++        "v11_results": str(v11_root),
++        "v7_enhancer_map": str(enhancer_map) if enhancer_map else None,
++        "assays": {},
++    }
++    with tempfile.TemporaryDirectory(prefix="peregrine-compare-") as workspace:
++        for assay_name, candidates in ASSAYS.items():
++            v7_file = choose_link_file(v7_root, candidates)
++            v11_file = choose_link_file(v11_root, candidates)
++            db_path = Path(workspace) / "links.sqlite"
++            with closing(sqlite3.connect(db_path)) as database:
++                database.execute("PRAGMA cache_size = -32768")
++                report["assays"][assay_name] = compare_assay(
++                    database, assay_name, v7_file, v11_file, remap, sample_limit, differences,
++                )
++            db_path.unlink()
++    return report
++
++
++@contextmanager
++def atomic_output(path):
++    if path is None:
++        yield None
++        return
++    path.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.NamedTemporaryFile(
++        mode="w", encoding="utf-8", newline="", dir=path.parent,
++        prefix=f".{path.name}.", suffix=".partial", delete=False,
++    ) as output:
++        temporary = Path(output.name)
++        try:
++            yield output
++            output.close()
++            temporary.replace(path)
++        finally:
++            temporary.unlink(missing_ok=True)
++
++
++def validate_destinations(args):
++    input_paths = {
++        (root / candidate.path).resolve()
++        for root in map(association_root, (args.converted_v7, args.v11))
++        for candidates in ASSAYS.values()
++        for candidate in candidates
++    }
++    if args.v7_enhancer_map is not None:
++        input_paths.add(args.v7_enhancer_map.resolve())
++    destinations = [path.resolve() for path in (args.json, args.differences) if path is not None]
++    if len(set(destinations)) != len(destinations) or input_paths.intersection(destinations):
++        raise ValueError("report paths must be distinct from each other and from input files")
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("converted_v7", type=Path, help="converted v7 result directory or extracted final_grch38 directory")
++    parser.add_argument("v11", type=Path, help="v11 result directory")
++    parser.add_argument("--json", type=Path, help="write the summary to this file")
++    parser.add_argument("--differences", type=Path, help="write all branch-specific differences as TSV")
++    parser.add_argument("--v7-enhancer-map", type=Path, help="optional two-column old-to-new TSV")
++    parser.add_argument("--examples", type=int, default=5, help="sample size per branch and side (default 5)")
++    args = parser.parse_args(argv)
++    try:
++        validate_destinations(args)
++        with ExitStack() as output:
++            differences = output.enter_context(atomic_output(args.differences))
++            report_file = output.enter_context(atomic_output(args.json))
++            report = compare_results(
++                args.converted_v7, args.v11, enhancer_map=args.v7_enhancer_map,
++                sample_limit=args.examples, differences=differences,
++            )
++            json.dump(report, report_file if report_file is not None else sys.stdout, indent=2)
++            print(file=report_file if report_file is not None else sys.stdout)
++    except (OSError, ValueError, sqlite3.Error) as error:
++        print(f"ERROR: {error}", file=sys.stderr)
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/docs/GRCH38_V11.md b/docs/GRCH38_V11.md
+new file mode 100644
+index 0000000..0c2a4f6
+--- /dev/null
++++ b/docs/GRCH38_V11.md
+@@ -0,0 +1,75 @@
++# PEREGRINE GTEx v11 and GRCh38
++
++Use the v11 launcher to stage human GRCh38 inputs and generate all four assay outputs. The root v7 launcher and its V7 inputs remain the baseline for rerunning GRCh37.
++
++## Input manifest
++
++Copy `peregrine_v11.inputs.example.json` and enter the paths and assemblies of your actual data. Relative paths are relative to that JSON file. List every experiment and tissue to include. The example demonstrates one sample per input type.
++
++| Key | Input contract |
++| --- | --- |
++| `gtf` | Human GENCODE v47 GRCh38 GTF or GTF.gz. The parser checks the build in the header and canonical chromosome bounds. GENCODE v47 corresponds to the GTEx v11 gene annotation. |
++| `gtex` | Published GTEx v11 cis-eQTL TAR or an extracted directory of `*.v11.eQTLs.signif_pairs.parquet`. The reader recurses through subdirectories and requires exactly one member per selected tissue. |
++| `panther`, `tissues` | Same PANTHER-to-stable-ENSG crosswalk across assays. Start the tissue TSV from `code/tissuetable_10092018.txt`; preserve existing IDs and curate missing v11 names against your chosen tissue catalog. The program stops on missing v11 tissues or duplicate v11 tissue codes. |
++| `hgnc` or `uniprot` | One approved HGNC TSV or a UniProt ID mapping TSV for PSYCHIC. The original HGNC export and the current HGNC complete-set header layouts are accepted. |
++| `enhancers` | Headerless BED4 with durable enhancer IDs. To compare against your converted v7 archive, one option is its `final_grch38/coordinate_reference/CREbedDBenhancers.hg38.bed`, declared as GRCh38. |
++| `psychic` | One or more human BED4 samples, with explicit `sample_id`, `tissue` and `species`. Keep the original gene-symbol and p-value field. |
++| `btad`, `ttad` | One or more BED5 samples of each format, with explicit `sample_id` and `tissue`. bTAD names contain both boundary intervals as `name|build|chr:start-end___name|build|chr:start-end`. tTAD accepts an ordinary name or a single embedded interval. |
++| `chia` | One or more significant eight-column MANGO interaction files, with explicit `sample_id`, `cell_type` and `target_protein`. Column 7 is PET count. Column 8 is the stored probability. |
++| `chain` | UCSC `hg19ToHg38.over.chain.gz` when any coordinate input is declared GRCh37. The launcher checks the primary chromosome sizes in the chain headers and the chr1 direction. |
++
++Every coordinate-bearing track declares `path` and `assembly`. Supply `GRCh37` or `GRCh38`, or the corresponding `hg19` or `hg38` alias. The default input convention is `coordinates: "bed"` for zero-based half-open intervals. Use `"one-based-closed"` only if the source uses that convention. ENCODE entries can declare `embedded_coordinates` if the coordinates in their names use a different convention. For a BED6 or larger input, explicitly prepare the required columns while retaining the metadata the assay reads.
++
++The converter requires aligned endpoints and at least 95% chain coverage of each interval, with a unique target placement. Input intervals may span alignment gaps. Both MANGO anchors must map. Boundary TADs must preserve coherent order and orientation on the same chromosome. Rejected records are written with the source line number and reason. A sample with zero usable rows stops preparation. A chain projection moves features and preserves their evidence labels. A native assay reanalysis can give a different set of features.
++
++BED coordinates alone cannot identify the source genome or species. Use the assembly from the input’s verified provenance. The current annotation and v7 bTAD chromosome inventory covers autosomes, X and Y. The manifest controls which experiments are represented in the results.
++
++References. [GTEx v11 cis-QTL data schema](https://storage.googleapis.com/adult-gtex/bulk-qtl/v11/single-tissue-cis-qtl/README_eQTL_v11.txt) · [GENCODE release 47](https://www.gencodegenes.org/human/release_47.html) · [UCSC chain format](https://genome.ucsc.edu/goldenPath/help/chain.html) · [UCSC hg19-to-hg38 chain](https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz) · [Caitlin’s PEREGRINE workflow](https://github.com/USCbiostats/PEREGRINE_enhancer_gene_links)
++
++## Run on CARC
++
++Use the working PEREGRINE Python environment under Python 3.11 and load the BEDTools module available on CARC. From this checkout, install the additional v11 dependency.
++
++```bash
++module load bedtools2/2.31.1
++bedtools --version
++/path/to/venv/bin/python -m pip install -r pre-processing/requirements-v11.txt
++/path/to/venv/bin/python -m unittest discover -s tests -v
++```
++
++For a fresh environment, first follow the base environment instructions in the root README, then install the v11 dependency. Use a writable scratch location for the run directory. The run retains staged inputs, rejection logs and assay intermediates.
++
++```bash
++/path/to/venv/bin/python run_peregrine_v11.py prepare /path/to/my-inputs.json /scratch/path/v11-run
++/path/to/venv/bin/python run_peregrine_v11.py check /scratch/path/v11-run
++/path/to/venv/bin/python run_peregrine_v11.py process /scratch/path/v11-run
++```
++
++`all MANIFEST RUN` combines preparation and processing. Prepare in a new run directory. If processing fails, correct the environment or installation and retry `process` on the same prepared inputs. To change any input, prepare in a new run directory. The launcher checks output IDs against the staged references and publishes completed results together under `RUN/results`. Review `RUN/preprocessing_manifest.json`, `RUN/rejected/`, `RUN/results/link_counts.json` and `RUN/results/eQTL/eqtl_v11_audit.tsv` before interpreting link count changes.
++
++## What each assay retains
++
++| Assay | Rule and deliverable |
++| --- | --- |
++| eQTL | Filter to PANTHER genes, exclude a variant whose first reference base overlaps any exon of its own gene on the same chromosome, and link through enhancer overlap. Native GTEx variant IDs are retained. `linksDBeqtl` gives variant-level links and `linksDBnumeqtl` counts distinct variants per enhancer, gene and tissue. |
++| PSYCHIC | Require 90% of the enhancer to overlap a PSYCHIC prediction. Resolve its approved gene symbol to PANTHER using HGNC, then UniProt, then Ensembl where needed. Preserve the source p-value and sample tissue code in `PSYCHIClinksDB`. |
++| ChIA-PET | Keep the original 50% overlap rule for either side of the overlap and link promoter and enhancer through paired interaction anchors. Preserve the original four-field `linksDBchia` assay schema. |
++| Ordinary TAD | Compute bTAD boundary midpoints, retain tTAD intervals, and use 90% feature overlap for enhancers and promoters. Join within a sample and tissue. Retain pairs also supported by eQTL, PSYCHIC or ChIA-PET and publish `linksDBtad`. |
++
++ChIA-PET and ordinary TAD share one set of PANTHER-eligible 600 bp upstream promoter windows. The v11 transcript rule is MANE Select, then Ensembl canonical, then most upstream transcript. A gene feature is the fallback. The original BioMart workflow used a different selection rule. v11 retains all canonical exon features and treats their coordinates as one-based closed for exon exclusion. The enhancer intersection receives one-base BED intervals. These choices can legitimately shift edge cases compared with a v7 output that was lifted after linking.
++
++## Compare with your already converted v7 output
++
++Extract the converted v7 archive. Use its `final_grch38` directory or its `associations` subdirectory.
++
++```bash
++/path/to/venv/bin/python compare_link_outputs.py \
++  /path/to/final_grch38 /scratch/path/v11-run/results \
++  --json comparison.json --differences differences.tsv
++```
++
++By assay, the comparator uses distinct enhancer ID, PANTHER gene ID, tissue ID and assay keys. It reports the shared keys, keys unique to each run and Jaccard similarity. It accepts a reviewed, one-to-one enhancer ID crosswalk via `--v7-enhancer-map` if the catalogs use different IDs. Use consistent gene and tissue ID namespaces on both sides.
++
++This is a release-level comparison of links. It excludes variant identity, p-value, coordinate and variant-count differences from the equality key. Inspect those fields separately when explaining why a shared link changed strength. Use the supplied v7 mapping reports to establish the baseline coordinate coverage.
++
++See [CHANGELOG_V11.md](../CHANGELOG_V11.md) for the implementation record and validation limits.
+diff --git a/peregrine_v11.inputs.example.json b/peregrine_v11.inputs.example.json
+new file mode 100644
+index 0000000..58ddd8d
+--- /dev/null
++++ b/peregrine_v11.inputs.example.json
+@@ -0,0 +1,47 @@
++{
++  "gtf": "references/gencode.v47.annotation.gtf.gz",
++  "gtex": "references/GTEx_Analysis_v11_eQTL.tar",
++  "panther": "references/pantherGeneList.txt",
++  "tissues": "references/tissues-v11.tsv",
++  "hgnc": "references/hgnc_complete_set.txt",
++  "chain": "references/hg19ToHg38.over.chain.gz",
++  "enhancers": {
++    "path": "final_grch38/coordinate_reference/CREbedDBenhancers.hg38.bed",
++    "assembly": "GRCh38",
++    "coordinates": "bed"
++  },
++  "psychic": [
++    {
++      "sample_id": "hES",
++      "tissue": "hES",
++      "species": "human",
++      "path": "references/psychic/hES.enh_1e-4.bed",
++      "assembly": "GRCh37"
++    }
++  ],
++  "btad": [
++    {
++      "sample_id": "Caki2_boundary",
++      "tissue": "Caki2",
++      "path": "references/encode/ENCFF274VJU.bed",
++      "assembly": "GRCh37"
++    }
++  ],
++  "ttad": [
++    {
++      "sample_id": "Caki2_linear",
++      "tissue": "Caki2",
++      "path": "references/encode/ENCFF588KUZ.bed",
++      "assembly": "GRCh37"
++    }
++  ],
++  "chia": [
++    {
++      "sample_id": "K562_POLR2A",
++      "cell_type": "K562",
++      "target_protein": "POLR2A",
++      "path": "references/mango/K562_POLR2A.interactions.fdr.mango",
++      "assembly": "GRCh37"
++    }
++  ]
++}
+diff --git a/pre-processing/preprocess/annotations_v11.py b/pre-processing/preprocess/annotations_v11.py
+new file mode 100644
+index 0000000..c261ea3
+--- /dev/null
++++ b/pre-processing/preprocess/annotations_v11.py
+@@ -0,0 +1,177 @@
++"""Prepare PEREGRINE exon and promoter inputs from an assembly-tagged GRCh38 GTF."""
++
++import gzip
++from pathlib import Path
++import re
++from tempfile import TemporaryDirectory
++
++
++# GRCh38 primary chromosome sizes from the UCSC hg38 chrom.sizes table.
++GRCH38_SIZES = {
++    "chr1": 248956422, "chr2": 242193529, "chr3": 198295559, "chr4": 190214555,
++    "chr5": 181538259, "chr6": 170805979, "chr7": 159345973, "chr8": 145138636,
++    "chr9": 138394717, "chr10": 133797422, "chr11": 135086622, "chr12": 133275309,
++    "chr13": 114364328, "chr14": 107043718, "chr15": 101991189, "chr16": 90338345,
++    "chr17": 83257441, "chr18": 80373285, "chr19": 58617616, "chr20": 64444167,
++    "chr21": 46709983, "chr22": 50818468, "chrX": 156040895, "chrY": 57227415,
++}
++BUILD_TOKEN = re.compile(r"(?<![A-Za-z0-9])(?:GRCh|hg)\d+(?![A-Za-z0-9])", re.IGNORECASE)
++GENE_ID = re.compile(r"(ENSG\d+)(?:\.\d+)?(_PAR_Y)?")
++GENE_ATTR = re.compile(r'(?:^|;\s*)gene_id "([^"]+)"')
++BIOTYPE_ATTR = re.compile(r'(?:^|;\s*)gene_(?:type|biotype) "([^"]+)"')
++TRANSCRIPT_ATTR = re.compile(r'(?:^|;\s*)transcript_id "([^"]+)"')
++TAG_ATTR = re.compile(r'(?:^|;\s*)tag "([^"]+)"')
++TSS_SOURCES = ("MANE_Select", "Ensembl_canonical", "upstream_transcript", "gene_feature")
++
++
++def stable_gene_id(identifier):
++    """Remove the annotation version while keeping distinct chrY PAR IDs."""
++    match = GENE_ID.fullmatch(identifier)
++    if match is None:
++        raise ValueError(f"Invalid Ensembl gene ID: {identifier!r}")
++    return match[1] + (match[2] or "")
++
++
++def load_panther_genes(path):
++    genes = set()
++    with Path(path).open(encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            fields = line.rstrip("\r\n").split("\t")
++            if len(fields) < 2 or not fields[0]:
++                raise ValueError(f"{path}:{number}: expected PANTHER identifier and Ensembl gene")
++            gene = fields[1]
++            if GENE_ID.fullmatch(gene):
++                if gene != stable_gene_id(gene):
++                    raise ValueError(f"{path}:{number}: use stable unversioned Ensembl IDs in the PANTHER map")
++                genes.add(gene)
++    if not genes:
++        raise ValueError(f"{path}: no stable Ensembl IDs in the PANTHER map")
++    return genes
++
++
++def grch38_features(path):
++    """Read canonical chromosomal features and verify the GTF's build header."""
++    opener = gzip.open if path.suffix == ".gz" else open
++    builds = set()
++    header_checked = False
++    with opener(path, "rt", encoding="utf-8") as source:
++        for number, raw_line in enumerate(source, 1):
++            line = raw_line.rstrip("\r\n")
++            if not line:
++                continue
++            if line.startswith("#"):
++                if not header_checked:
++                    builds.update(token.lower() for token in BUILD_TOKEN.findall(line))
++                continue
++            if not header_checked:
++                if not builds or not builds <= {"grch38", "hg38"}:
++                    found = ", ".join(sorted(builds)) or "no build declaration"
++                    raise ValueError(f"{path}: expected a GRCh38 GTF header, found {found}")
++                header_checked = True
++            fields = line.split("\t")
++            if len(fields) != 9:
++                raise ValueError(f"{path}:{number}: expected nine GTF columns")
++            contig, _, feature, left, right, _, strand, _, attrs = fields
++            if feature not in ("gene", "transcript", "exon"):
++                continue
++            chrom = contig if contig.startswith("chr") else f"chr{contig}"
++            if chrom not in GRCH38_SIZES:
++                yield None
++                continue
++            context = f"{path}:{number}"
++            try:
++                start, end = int(left), int(right)
++            except ValueError as error:
++                raise ValueError(f"{context}: GTF coordinates must be integers") from error
++            if not 1 <= start <= end <= GRCH38_SIZES[chrom] or strand not in ("+", "-"):
++                raise ValueError(f"{context}: invalid GRCh38 interval or strand")
++            gene = GENE_ATTR.search(attrs)
++            if gene is None:
++                raise ValueError(f"{context}: missing gene_id")
++            yield chrom, feature, start, end, strand, stable_gene_id(gene[1]), attrs, context
++    if not header_checked:
++        raise ValueError(f"{path}: no GTF records")
++
++
++def prepare_annotations_v11(gtf, panther, exons_path, promoters_path):
++    """Write 1-based closed exon TSV and shared 0-based half-open promoter BED4.
++
++    Transcript choice uses MANE Select, then Ensembl canonical, then the most
++    upstream transcript. The gene feature is a fallback for genes without
++    transcripts. All annotated canonical-chromosome exon rows are retained.
++    """
++    gtf, exons_path, promoters_path = map(Path, (gtf, exons_path, promoters_path))
++    panther_genes = load_panther_genes(panther)
++    tss_picks = {}
++    audit = {
++        "assembly": "GRCh38",
++        "canonical_gene_rows": 0,
++        "canonical_transcript_rows": 0,
++        "exon_rows": 0,
++        "excluded_noncanonical_feature_rows": 0,
++        "promoters": 0,
++        "clipped_promoters": 0,
++        "zero_width_promoters": 0,
++        "promoter_tss_sources": dict.fromkeys(TSS_SOURCES, 0),
++    }
++    exons_path.parent.mkdir(parents=True, exist_ok=True)
++    promoters_path.parent.mkdir(parents=True, exist_ok=True)
++    with TemporaryDirectory(dir=exons_path.parent) as exon_dir, TemporaryDirectory(dir=promoters_path.parent) as promoter_dir:
++        temp_exons = Path(exon_dir) / "exon.tsv"
++        temp_promoters = Path(promoter_dir) / "promoters.bed"
++        with temp_exons.open("w", encoding="utf-8") as exons:
++            for record in grch38_features(gtf):
++                if record is None:
++                    audit["excluded_noncanonical_feature_rows"] += 1
++                    continue
++                chrom, feature, start, end, strand, gene, attrs, context = record
++                if feature == "exon":
++                    biotype = BIOTYPE_ATTR.search(attrs)
++                    kind = biotype[1] if biotype else "unknown"
++                    exons.write(f"{chrom}\t{start}\t{end}\t-\t{gene}\t{kind}\tKNOWN\tLCIZ\n")
++                    audit["exon_rows"] += 1
++                    continue
++                audit[f"canonical_{feature}_rows"] += 1
++                if gene not in panther_genes:
++                    continue
++                tss = start if strand == "+" else end
++                rank, transcript_id = 3, ""
++                if feature == "transcript":
++                    transcript = TRANSCRIPT_ATTR.search(attrs)
++                    if transcript is None:
++                        raise ValueError(f"{context}: missing transcript_id")
++                    transcript_id = transcript[1]
++                    tags = set(TAG_ATTR.findall(attrs))
++                    rank = 2
++                    if "MANE_Select" in tags:
++                        rank = 0
++                    elif "Ensembl_canonical" in tags:
++                        rank = 1
++                candidate = (rank, tss if strand == "+" else -tss, transcript_id, chrom, strand, tss)
++                previous = tss_picks.get(gene)
++                if previous is not None and previous[3:5] != candidate[3:5]:
++                    raise ValueError(f"{context}: conflicting chromosome or strand for {gene}")
++                if previous is None or candidate < previous:
++                    tss_picks[gene] = candidate
++        if not audit["exon_rows"] or not audit["canonical_gene_rows"]:
++            raise ValueError(f"{gtf}: GRCh38 GTF needs canonical gene and exon records")
++        intervals = []
++        for gene, (rank, _, _, chrom, strand, tss) in tss_picks.items():
++            start, end = (tss - 601, tss - 1) if strand == "+" else (tss, tss + 600)
++            left, right = max(0, start), min(end, GRCH38_SIZES[chrom])
++            if left == right:
++                audit["zero_width_promoters"] += 1
++                continue
++            audit["clipped_promoters"] += (left, right) != (start, end)
++            audit["promoter_tss_sources"][TSS_SOURCES[rank]] += 1
++            intervals.append((chrom, left, right, gene))
++        if not intervals:
++            raise ValueError(f"{gtf}: no nonempty promoters with a PANTHER gene mapping")
++        with temp_promoters.open("w", encoding="utf-8") as promoters:
++            for chrom, start, end, gene in sorted(intervals):
++                promoters.write(f"{chrom}\t{start}\t{end}\t{gene}\n")
++        temp_exons.replace(exons_path)
++        temp_promoters.replace(promoters_path)
++    audit["promoters"] = len(intervals)
++    audit["panther_genes_without_canonical_tss"] = len(panther_genes - tss_picks.keys())
++    return audit
+diff --git a/pre-processing/preprocess/grch38_convert.py b/pre-processing/preprocess/grch38_convert.py
+new file mode 100644
+index 0000000..a7d8910
+--- /dev/null
++++ b/pre-processing/preprocess/grch38_convert.py
+@@ -0,0 +1,428 @@
++"""Stage human GRCh38 intervals with a UCSC source-to-destination chain.
++
++Output positions are zero-based and half-open, including ENCODE coordinate
++strings. By default the input numbers use the same convention, matching how
++the legacy TAD reader interprets them. An explicit input convention can
++convert coordinates documented as one-based closed. A boundary TAD's outer
++interval is the envelope of its two mapped boundaries. A MANGO record is kept
++only when both of its anchors map uniquely. The caller supplies the assembly
++and species provenance.
++"""
++
++import gzip
++import math
++import re
++from bisect import bisect_right
++from collections import Counter, defaultdict
++from dataclasses import dataclass
++from itertools import accumulate
++from pathlib import Path
++from tempfile import NamedTemporaryFile
++
++
++_BUILDS = {"grch37": "GRCh37", "hg19": "GRCh37", "grch38": "GRCh38", "hg38": "GRCh38"}
++_COLUMNS = {"enhancer": 4, "psychic": 4, "btad": 5, "ttad": 5, "mango": 8}
++_TAG = re.compile(r"([^|]+)\|([^|]+)\|([^:]+):([0-9]+)-([0-9]+)")
++_CHROM = re.compile(r"[A-Za-z0-9_.-]+")
++_COORDINATES = {"bed", "one-based-closed"}
++_PRIMARY = tuple(f"chr{chrom}" for chrom in (*range(1, 23), "X", "Y", "M"))
++# UCSC goldenPath/{hg19,hg38}/bigZips/{hg19,hg38}.chrom.sizes.
++_HG19 = dict(zip(_PRIMARY, (
++    249250621, 243199373, 198022430, 191154276, 180915260, 171115067,
++    159138663, 146364022, 141213431, 135534747, 135006516, 133851895,
++    115169878, 107349540, 102531392, 90354753, 81195210, 78077248,
++    59128983, 63025520, 48129895, 51304566, 155270560, 59373566, 16571,
++)))
++_HG38 = dict(zip(_PRIMARY, (
++    248956422, 242193529, 198295559, 190214555, 181538259, 170805979,
++    159345973, 145138636, 138394717, 133797422, 135086622, 133275309,
++    114364328, 107043718, 101991189, 90338345, 83257441, 80373285,
++    58617616, 64444167, 46709983, 50818468, 156040895, 57227415, 16569,
++)))
++
++
++def _open_text(path):
++    if Path(path).suffix == ".gz":
++        return gzip.open(path, "rt", encoding="utf-8")
++    return open(path, encoding="utf-8")
++
++
++def normalize_assembly(value):
++    """Return a canonical assembly name for a supported UCSC or GRC alias."""
++    try:
++        return _BUILDS[value.lower()]
++    except (AttributeError, KeyError) as error:
++        raise ValueError(f"Unsupported human assembly: {value!r}") from error
++
++
++def _chromosome(value):
++    if not _CHROM.fullmatch(value):
++        raise ValueError("invalid_chromosome")
++    if value in {"MT", "chrMT"}:
++        return "chrM"
++    return value if value.startswith("chr") else f"chr{value}"
++
++
++@dataclass(frozen=True)
++class LiftedInterval:
++    chrom: str
++    start: int
++    end: int
++    strand: str = "+"
++
++    def bed(self):
++        return [self.chrom, str(self.start), str(self.end)]
++
++
++class UnmappedInterval(ValueError):
++    """An interval has no usable mapping or more than one distinct mapping."""
++
++
++@dataclass
++class _Chain:
++    start: int
++    end: int
++    chrom: str
++    size: int
++    strand: str
++    blocks: list
++
++    def __post_init__(self):
++        self.starts = [block[0] for block in self.blocks]
++
++    def lift(self, start, end, min_match):
++        first = bisect_right(self.starts, start) - 1
++        last = bisect_right(self.starts, end - 1) - 1
++        source_start, source_end, query_start = self.blocks[first]
++        last_start, last_end, last_query = self.blocks[last]
++        if start >= source_end or end > last_end:
++            return None
++        matched = (min(source_end, end) - start)
++        if last != first:
++            matched += end - last_start
++            for i in range(first + 1, last):
++                block_start, block_end, _ = self.blocks[i]
++                matched += block_end - block_start
++        if matched / (end - start) < min_match:
++            return None
++        query_left = query_start + (start - source_start)
++        query_right = last_query + (end - last_start)
++        if self.strand == "-":
++            query_left, query_right = self.size - query_right, self.size - query_left
++        return LiftedInterval(self.chrom, query_left, query_right, self.strand)
++
++
++@dataclass
++class _ChainHeader:
++    source: str
++    source_size: int
++    source_start: int
++    source_end: int
++    target: str
++    target_size: int
++    target_strand: str
++    target_start: int
++    target_end: int
++
++    @classmethod
++    def parse(cls, fields):
++        if len(fields) != 13 or fields[0] != "chain":
++            raise ValueError("expected a UCSC chain header")
++        _, score, t_name, t_size, t_strand, ts, te, q_name, q_size, q_strand, qs, qe, ident = fields
++        int(score), int(ident)
++        t_size, ts, te, q_size, qs, qe = map(int, (t_size, ts, te, q_size, qs, qe))
++        if t_strand != "+" or q_strand not in {"+", "-"}:
++            raise ValueError("unsupported chain orientation")
++        if not 0 <= ts < te <= t_size or not 0 <= qs < qe <= q_size:
++            raise ValueError("invalid chain range")
++        return cls(_chromosome(t_name), t_size, ts, te, _chromosome(q_name), q_size, q_strand, qs, qe)
++
++
++class ChainLiftOver:
++    """Map intervals through single chains with mapped endpoints and sufficient aligned coverage.
++
++    Chain target (t) coordinates refer to the input assembly and query (q)
++    coordinates refer to the output assembly. Distinct possible mappings are
++    discarded. A uniquely mapped interval can span alignment gaps, but both
++    endpoint bases must align and the aligned fraction must meet min_match.
++    """
++
++    def __init__(self, chain_path, min_match=0.95):
++        if not 0 < min_match <= 1:
++            raise ValueError("min_match must be in (0, 1]")
++        self.min_match = min_match
++        self.source_sizes = {}
++        self.target_sizes = {}
++        chains = defaultdict(list)
++        for header, blocks in self._read_chains(chain_path):
++            if (self.source_sizes.setdefault(header.source, header.source_size) != header.source_size
++                    or self.target_sizes.setdefault(header.target, header.target_size) != header.target_size):
++                raise ValueError(f"{chain_path}: conflicting chromosome sizes in chain headers")
++            chains[header.source].append(_Chain(
++                header.source_start, header.source_end, header.target,
++                header.target_size, header.target_strand, blocks,
++            ))
++        if not chains:
++            raise ValueError(f"{chain_path}: no UCSC chains found")
++        self.index = {}
++        for chrom, options in chains.items():
++            options.sort(key=lambda chain: chain.start)
++            starts = [option.start for option in options]
++            largest_ends = list(accumulate((option.end for option in options), max))
++            self.index[chrom] = (starts, largest_ends, options)
++
++    def validate_human_builds(self):
++        """Check chr1 plus all primary nuclear chromosome lengths present in the chain."""
++        expected = (_HG19["chr1"], _HG38["chr1"])
++        actual = (self.source_sizes.get("chr1"), self.target_sizes.get("chr1"))
++        if actual != expected:
++            raise ValueError(
++                "Expected a GRCh37-to-GRCh38 chain with chr1 lengths "
++                f"{expected}, found {actual}"
++            )
++        for observed, reference in ((self.source_sizes, _HG19), (self.target_sizes, _HG38)):
++            for chrom in observed.keys() & reference.keys() - {"chrM"}:
++                if observed[chrom] != reference[chrom]:
++                    raise ValueError(f"Unexpected {chrom} length in chain: {observed[chrom]}")
++
++    @staticmethod
++    def _read_chains(path):
++        header = None
++        with _open_text(path) as source:
++            for number, line in enumerate(source, 1):
++                fields = line.split()
++                if not fields or fields[0].startswith("#"):
++                    continue
++                try:
++                    if header is None:
++                        header = _ChainHeader.parse(fields)
++                        source_pos = header.source_start
++                        query_pos = header.target_start
++                        blocks = []
++                        continue
++                    if len(fields) not in {1, 3}:
++                        raise ValueError("expected a chain alignment block")
++                    size = int(fields[0])
++                    if size <= 0 or source_pos + size > header.source_end or query_pos + size > header.target_end:
++                        raise ValueError("invalid chain block size")
++                    blocks.append((source_pos, source_pos + size, query_pos))
++                    source_pos += size
++                    query_pos += size
++                    if len(fields) == 1:
++                        if (source_pos, query_pos) != (header.source_end, header.target_end):
++                            raise ValueError("chain endpoint does not match its header")
++                        yield header, blocks
++                        header = None
++                    else:
++                        dt, dq = map(int, fields[1:])
++                        if min(dt, dq) < 0:
++                            raise ValueError("negative chain gap")
++                        source_pos += dt
++                        query_pos += dq
++                except ValueError as error:
++                    raise ValueError(f"{path}:{number}: {error}") from error
++        if header is not None:
++            raise ValueError(f"{path}: missing final chain block")
++
++    def lift(self, chrom, start, end):
++        """Return the unique lifted interval or raise UnmappedInterval."""
++        region = _interval(chrom, start, end)
++        starts, largest_ends, chains = self.index.get(region.chrom, ((), (), ()))
++        i = bisect_right(starts, region.start) - 1
++        match = None
++        while i >= 0 and largest_ends[i] >= region.end:
++            chain = chains[i]
++            i -= 1
++            if chain.end < region.end:
++                continue
++            candidate = chain.lift(region.start, region.end, self.min_match)
++            if candidate is None:
++                continue
++            if match is not None and match != candidate:
++                raise UnmappedInterval("ambiguous_mapping")
++            match = candidate
++        if match is None:
++            raise UnmappedInterval("unmapped_interval")
++        return match
++
++
++def _interval(chrom, start, end):
++    try:
++        start, end = int(start), int(end)
++    except ValueError as error:
++        raise ValueError("invalid_interval") from error
++    if min(start, end) < 0:
++        raise ValueError("negative_coordinate")
++    if end <= start:
++        raise ValueError("invalid_interval")
++    return LiftedInterval(_chromosome(chrom), start, end)
++
++
++def _source_interval(fields, coordinates, sizes):
++    chrom, start, end = fields
++    if coordinates == "one-based-closed":
++        try:
++            start = int(start) - 1
++        except ValueError as error:
++            raise ValueError("invalid_interval") from error
++    interval = _interval(chrom, start, end)
++    if interval.chrom in sizes and interval.end > sizes[interval.chrom]:
++        raise ValueError("coordinate_exceeds_chromosome_length")
++    return interval
++
++
++def _coordinate_tag(name, source_assembly, parse_interval):
++    match = _TAG.fullmatch(name)
++    if match is None:
++        raise ValueError("invalid_tad_coordinate_tag")
++    identifier, build, chrom, start, end = match.groups()
++    if _BUILDS.get(build.lower()) != source_assembly:
++        raise ValueError("tad_assembly_mismatch")
++    return identifier, parse_interval((chrom, start, end))
++
++
++def _target_tag(identifier, interval):
++    return f"{identifier}|hg38|{interval.chrom}:{interval.start}-{interval.end}"
++
++
++def _convert_btad(fields, outer, mapper, source_assembly, parse_tag_interval):
++    names = fields[3].split("___")
++    if len(names) != 2:
++        raise ValueError("invalid_boundary_pair")
++    left_id, left = _coordinate_tag(names[0], source_assembly, parse_tag_interval)
++    right_id, right = _coordinate_tag(names[1], source_assembly, parse_tag_interval)
++    if outer.chrom != left.chrom or left.chrom != right.chrom or left.end > right.start:
++        raise ValueError("incoherent_source_boundaries")
++    new_left, new_right = mapper(left), mapper(right)
++    if new_left.chrom != new_right.chrom or new_left.strand != new_right.strand:
++        raise ValueError("incoherent_mapped_boundaries")
++    if new_left.strand == "-":
++        new_left, new_right = new_right, new_left
++        left_id, right_id = right_id, left_id
++    if new_left.end > new_right.start:
++        raise ValueError("incoherent_mapped_boundaries")
++    name = f"{_target_tag(left_id, new_left)}___{_target_tag(right_id, new_right)}"
++    return [new_left.chrom, str(new_left.start), str(new_right.end), name, fields[4]]
++
++
++def _convert_ttad(fields, outer, mapper, source_assembly, parse_tag_interval):
++    identifier = fields[3]
++    if "|" in identifier:
++        identifier, original = _coordinate_tag(identifier, source_assembly, parse_tag_interval)
++        if original != outer:
++            raise ValueError("inconsistent_tad_interval")
++    lifted = mapper(outer)
++    return lifted.bed() + [_target_tag(identifier, lifted), fields[4]]
++
++
++def _convert_mango(fields, first, mapper, parse_interval):
++    second = parse_interval(fields[3:6])
++    if any("-" in value.chrom for value in (first, second)):
++        raise ValueError("invalid_mango_chromosome")
++    try:
++        count, pval = int(fields[6]), float(fields[7])
++    except ValueError as error:
++        raise ValueError("invalid_mango_score") from error
++    if count < 0 or not math.isfinite(pval) or not 0 <= pval <= 1:
++        raise ValueError("invalid_mango_score")
++    mapped_first, mapped_second = mapper(first), mapper(second)
++    if any("-" in value.chrom for value in (mapped_first, mapped_second)):
++        raise ValueError("invalid_mango_chromosome")
++    return mapped_first.bed() + mapped_second.bed() + fields[6:]
++
++
++def _convert(fields, kind, mapper, source_assembly, parse_interval, parse_tag_interval):
++    if len(fields) != _COLUMNS[kind] or not all(fields):
++        raise ValueError("invalid_field_count_or_empty_field")
++    first = parse_interval(fields[:3])
++    if kind == "btad":
++        return _convert_btad(fields, first, mapper, source_assembly, parse_tag_interval)
++    if kind == "ttad":
++        return _convert_ttad(fields, first, mapper, source_assembly, parse_tag_interval)
++    if kind == "mango":
++        return _convert_mango(fields, first, mapper, parse_interval)
++    return mapper(first).bed() + fields[3:]
++
++
++def stage_intervals(source, destination, kind, source_assembly, *,
++                    lifter=None, rejected=None, coordinates="bed", embedded_coordinates=None):
++    """Write accepted GRCh38 records and optional tab-separated rejection details.
++
++    Input and destination may not alias each other. In GRCh38 mode the records
++    are validated and chromosome names are normalized without using a chain.
++    Input coordinates use BED or one-based closed notation. The ENCODE names
++    use the same convention unless embedded_coordinates is supplied.
++    The two output pathnames are replaced when the conversion completes. A
++    rejection record has line number, reason, and the original input text.
++    """
++    assembly = normalize_assembly(source_assembly)
++    if kind not in _COLUMNS:
++        raise ValueError(f"Unknown interval format: {kind!r}")
++    if assembly == "GRCh37" and lifter is None:
++        raise ValueError("GRCh37 interval inputs require a source-to-GRCh38 chain")
++    if embedded_coordinates is None:
++        embedded_coordinates = coordinates
++    if coordinates not in _COORDINATES or embedded_coordinates not in _COORDINATES:
++        raise ValueError("Coordinates must be 'bed' or 'one-based-closed'")
++    if assembly == "GRCh37":
++        sizes = {**_HG19, **lifter.source_sizes}
++
++        def mapper(interval):
++            return lifter.lift(interval.chrom, interval.start, interval.end)
++    else:
++        sizes = _HG38
++
++        def mapper(interval):
++            return interval
++
++    def parse_interval(parts):
++        return _source_interval(parts, coordinates, sizes)
++
++    def parse_tag_interval(parts):
++        return _source_interval(parts, embedded_coordinates, sizes)
++
++    source, destination = Path(source), Path(destination)
++    rejected = Path(rejected) if rejected is not None else None
++    paths = [p for p in (source, destination, rejected) if p is not None]
++    if len({p.resolve() for p in paths}) != len(paths):
++        raise ValueError("Input, staged output and rejection paths must be distinct")
++    counts = Counter(kept=0, rejected=0, skipped=0)
++    temporary = {}
++    try:
++        with _open_text(source) as inputs:
++            for path in (destination, rejected):
++                if path is not None:
++                    path.parent.mkdir(parents=True, exist_ok=True)
++                    temporary[path] = NamedTemporaryFile(
++                        mode="w", encoding="utf-8", dir=path.parent, delete=False,
++                    )
++            accepted = temporary[destination]
++            report = temporary.get(rejected)
++            if report is not None:
++                report.write("line_number\treason\toriginal_record\n")
++            for number, line in enumerate(inputs, 1):
++                line = line.rstrip("\r\n")
++                if not line.strip() or line.startswith(("#", "track ", "browser ")):
++                    counts["skipped"] += 1
++                    continue
++                try:
++                    fields = _convert(
++                        line.split("\t"), kind, mapper, assembly, parse_interval, parse_tag_interval,
++                    )
++                except ValueError as error:
++                    reason = str(error)
++                    counts["rejected"] += 1
++                    counts[reason] += 1
++                    if report is not None:
++                        report.write(f"{number}\t{reason}\t{line}\n")
++                else:
++                    accepted.write("\t".join(fields) + "\n")
++                    counts["kept"] += 1
++        for path, handle in temporary.items():
++            handle.close()
++            Path(handle.name).replace(path)
++    finally:
++        for handle in temporary.values():
++            handle.close()
++            Path(handle.name).unlink(missing_ok=True)
++    return dict(counts)
+diff --git a/pre-processing/preprocess/gtex_v11.py b/pre-processing/preprocess/gtex_v11.py
+new file mode 100644
+index 0000000..e5a6eb4
+--- /dev/null
++++ b/pre-processing/preprocess/gtex_v11.py
+@@ -0,0 +1,124 @@
++"""Stage GTEx v11 cis-eQTL significant pairs without changing native variant IDs."""
++
++from contextlib import closing, contextmanager
++from pathlib import Path, PurePosixPath
++import math
++import re
++import shutil
++import tarfile
++import tempfile
++
++
++PARQUET_SUFFIX = ".v11.eQTLs.signif_pairs.parquet"
++PREPARED_SUFFIX = ".signif_variant_gene_pairs.bed"
++COLUMNS = ("variant_id", "phenotype_id", "pval_nominal")
++TISSUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
++VARIANT = re.compile(r"(?:chr)?([1-9]|1[0-9]|2[0-2]|X|Y|M|MT)_([1-9][0-9]*)_[ACGTN]+_[ACGTN]+_b38")
++GENE = re.compile(r"ENSG[0-9]+(?:\.[0-9]+)?(?:_PAR_Y)?")
++
++
++def _prepared_row(variant_id, gene_id, pvalue, tissue):
++    variant = VARIANT.fullmatch(variant_id) if isinstance(variant_id, str) else None
++    if variant is None:
++        raise ValueError(f"expected a primary-chromosome _b38 variant ID, got {variant_id!r}")
++    if not isinstance(gene_id, str) or not GENE.fullmatch(gene_id):
++        raise ValueError(f"expected a cis-eQTL Ensembl gene phenotype ID, got {gene_id!r}")
++    if isinstance(pvalue, bool) or not isinstance(pvalue, (float, int)):
++        raise ValueError(f"invalid nominal p-value: {pvalue!r}")
++    if not math.isfinite(pvalue) or not 0 <= pvalue <= 1:
++        raise ValueError(f"invalid nominal p-value: {pvalue!r}")
++    chrom, position = variant.groups()
++    if chrom == "MT":
++        chrom = "M"
++    return f"chr{chrom}\t{position}\t{position}\t{variant_id}\t{gene_id}_{pvalue}_{tissue}\n"
++
++
++def _write_tissue(parquet_path, target, tissue):
++    try:
++        import pyarrow.parquet as parquet
++    except ImportError as error:
++        raise RuntimeError("GTEx v11 staging requires PyArrow. Install pre-processing/requirements-v11.txt.") from error
++
++    with closing(parquet.ParquetFile(parquet_path)) as reader:
++        missing = set(COLUMNS).difference(reader.schema_arrow.names)
++        if missing:
++            raise ValueError(f"{tissue}: missing Parquet columns: {', '.join(sorted(missing))}")
++        count = 0
++        with target.open("w", encoding="utf-8") as output:
++            for batch in reader.iter_batches(columns=COLUMNS, batch_size=50_000):
++                values = batch.to_pydict()
++                for record in zip(*(values[name] for name in COLUMNS)):
++                    count += 1
++                    try:
++                        output.write(_prepared_row(*record, tissue))
++                    except ValueError as error:
++                        raise ValueError(f"{tissue}, Parquet row {count}: {error}") from error
++    if not count:
++        raise ValueError(f"{tissue}: no significant-pair records")
++    return count
++
++
++def _tissues(items):
++    """Associate each unique tissue with one member of the expected GTEx release."""
++    result = {}
++    for name, item in items:
++        if not name.endswith(PARQUET_SUFFIX):
++            continue
++        tissue = name.removesuffix(PARQUET_SUFFIX)
++        if not TISSUE.fullmatch(tissue):
++            raise ValueError(f"invalid tissue name in {name!r}")
++        if tissue in result:
++            raise ValueError(f"multiple GTEx v11 significant-pair files for {tissue}")
++        result[tissue] = item
++    if not result:
++        raise ValueError(f"no GTEx v11 significant-pair files ending in {PARQUET_SUFFIX!r}")
++    return result.items()
++
++
++@contextmanager
++def _sources(source):
++    if source.is_dir():
++        paths = sorted(source.rglob(f"*{PARQUET_SUFFIX}"))
++        entries = _tissues((path.name, path) for path in paths if path.is_file())
++        yield entries, None
++    else:
++        try:
++            with tarfile.open(source, "r:*") as archive:
++                entries = _tissues(
++                    (PurePosixPath(member.name).name, member) for member in archive if member.isfile()
++                )
++                yield entries, archive
++        except tarfile.TarError as error:
++            raise ValueError(f"Could not read GTEx v11 TAR: {source}") from error
++
++
++def prepare_gtex_v11(source, outdir):
++    """Accept a GTEx v11 TAR or extracted Parquet directory and return row counts by tissue.
++
++    Equal start/end fields temporarily carry the 1-based variant position. Only the
++    downstream enhancer intersection projects the first reference base into BED.
++    The completed output directory is published together after all tissues pass.
++    """
++    source, outdir = Path(source), Path(outdir)
++    if outdir.exists() and (not outdir.is_dir() or any(outdir.iterdir())):
++        raise FileExistsError(f"GTEx v11 output must be an empty or new directory: {outdir}")
++    outdir.parent.mkdir(parents=True, exist_ok=True)
++    counts = {}
++    with _sources(source) as (entries, archive):
++        with tempfile.TemporaryDirectory(prefix=".gtex-v11-", dir=outdir.parent) as temporary:
++            temporary = Path(temporary)
++            staged = temporary / "prepared"
++            staged.mkdir()
++            for tissue, member in entries:
++                if archive is None:
++                    parquet_path = member
++                else:
++                    parquet_path = temporary / "input.parquet"
++                    with archive.extractfile(member) as raw, parquet_path.open("wb") as extracted:
++                        shutil.copyfileobj(raw, extracted, length=1024 * 1024)
++                target = staged / (tissue + PREPARED_SUFFIX)
++                counts[tissue] = _write_tissue(parquet_path, target, tissue)
++                if archive is not None:
++                    parquet_path.unlink()
++            staged.replace(outdir)
++    return dict(sorted(counts.items()))
+diff --git a/pre-processing/requirements-v11.txt b/pre-processing/requirements-v11.txt
+new file mode 100644
+index 0000000..b9889cf
+--- /dev/null
++++ b/pre-processing/requirements-v11.txt
+@@ -0,0 +1 @@
++pyarrow>=15.0
+diff --git a/run_peregrine_v11.py b/run_peregrine_v11.py
+new file mode 100644
+index 0000000..de18f10
+--- /dev/null
++++ b/run_peregrine_v11.py
+@@ -0,0 +1,384 @@
++#!/usr/bin/env python3
++"""Stage GRCh38 inputs and run all four PEREGRINE evidence stages."""
++
++import argparse
++import csv
++import hashlib
++import importlib.util
++import json
++from pathlib import Path
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++
++from compare_link_outputs import ASSAYS, EQTL_DETAIL, EQTL_SUMMARY, read_keys
++
++ROOT = Path(__file__).resolve().parent
++CODE = ROOT / "code"
++sys.path.insert(0, str(ROOT / "pre-processing"))
++
++from preprocess import annotations_v11, grch38_convert, gtex_v11
++
++SAMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
++REPORT_NAME = "preprocessing_manifest.json"
++
++
++def file_path(base, value, label, directory=False):
++    if not isinstance(value, str) or not value.strip():
++        raise ValueError(f"{label}: expected a file path")
++    path = (base / value).resolve()
++    if directory and path.is_dir():
++        return path
++    if not path.is_file() or not path.stat().st_size:
++        raise ValueError(f"{label}: expected a nonempty file at {path}")
++    return path
++
++
++def text_field(item, name, label):
++    value = item.get(name)
++    if not isinstance(value, str) or not value.strip() or any(ch in value for ch in "\t\r\n"):
++        raise ValueError(f"{label}: expected a nonempty {name}")
++    return value.strip()
++
++
++def samples(config, key, tissues, base, tissue_field):
++    values = config.get(key)
++    if not isinstance(values, list) or not values:
++        raise ValueError(f"{key}: supply at least one sample")
++    seen = set()
++    parsed = []
++    for index, value in enumerate(values, 1):
++        label = f"{key}[{index}]"
++        if not isinstance(value, dict):
++            raise ValueError(f"{label}: expected an object")
++        sample_id = text_field(value, "sample_id", label)
++        if not SAMPLE_ID.fullmatch(sample_id) or sample_id in seen:
++            raise ValueError(f"{label}: invalid or duplicate sample_id {sample_id!r}")
++        seen.add(sample_id)
++        tissue = text_field(value, tissue_field, label).replace(" ", "_")
++        if tissue not in tissues:
++            raise ValueError(f"{label}: no tissue code for {tissue!r}")
++        row = {"sample_id": sample_id, "tissue": tissue, **coordinate_source(value, base, label)}
++        if key == "psychic" and str(value.get("species", "")).lower() not in ("human", "homo sapiens"):
++            raise ValueError(f"{label}: the PSYCHIC sample must explicitly declare species human")
++        if key == "chia":
++            row["target_protein"] = text_field(value, "target_protein", label)
++        parsed.append(row)
++    return parsed
++
++
++def coordinate_source(item, base, label):
++    if not isinstance(item, dict):
++        raise ValueError(f"{label}: expected an object containing path and assembly")
++    conventions = ("bed", "one-based-closed")
++    coordinates = item.get("coordinates", "bed")
++    embedded = item.get("embedded_coordinates")
++    if coordinates not in conventions or (embedded is not None and embedded not in conventions):
++        raise ValueError(f"{label}: coordinate conventions must be bed or one-based-closed")
++    return {
++        "source": file_path(base, item.get("path"), f"{label}.path"),
++        "assembly": grch38_convert.normalize_assembly(item.get("assembly")),
++        "coordinates": coordinates, "embedded_coordinates": embedded,
++    }
++
++
++def load_tissues(path):
++    tissues = {}
++    with path.open(encoding="utf-8") as source:
++        for number, line in enumerate(source, 1):
++            fields = line.rstrip("\r\n").split("\t")
++            if len(fields) != 2 or not fields[0].isdigit() or int(fields[0]) <= 0 or not fields[1].strip():
++                raise ValueError(f"{path}:{number}: expected positive tissue code and tissue name")
++            code, name = fields
++            name = name.strip().replace(" ", "_")
++            if name in tissues and tissues[name] != code:
++                raise ValueError(f"{path}:{number}: conflicting code for {name!r}")
++            tissues[name] = code
++    if not tissues:
++        raise ValueError(f"{path}: no tissue names")
++    return tissues
++
++
++def digest(path):
++    checksum = hashlib.sha256()
++    with path.open("rb") as source:
++        for chunk in iter(lambda: source.read(1024 * 1024), b""):
++            checksum.update(chunk)
++    return {"size": path.stat().st_size, "sha256": checksum.hexdigest()}
++
++
++def write_tsv(path, header, rows):
++    with path.open("w", encoding="utf-8", newline="") as handle:
++        writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
++        writer.writerow(header)
++        writer.writerows(rows)
++
++
++def stage_track(row, kind, destination, rejects, lifter):
++    path = row["source"]
++    counts = grch38_convert.stage_intervals(
++        path, destination, kind, row["assembly"], lifter=lifter, rejected=rejects,
++        coordinates=row["coordinates"], embedded_coordinates=row["embedded_coordinates"],
++    )
++    if counts["kept"] == 0:
++        raise ValueError(f"{kind}: no usable GRCh38 records in {path} ({counts})")
++    return {
++        "source": str(path), "source_assembly": row["assembly"],
++        "source_coordinates": row["coordinates"], "embedded_coordinates": row["embedded_coordinates"],
++        "target_assembly": "GRCh38", "counts": counts, **digest(path),
++    }
++
++
++def prepare(manifest, run):
++    if run.exists():
++        raise FileExistsError(f"Run directory already exists: {run}")
++    base = manifest.resolve().parent
++    config = json.loads(manifest.read_text(encoding="utf-8"))
++    if not isinstance(config, dict):
++        raise ValueError("The input manifest must be a JSON object")
++    configured = {"gtf", "gtex", "panther", "tissues", "hgnc", "uniprot", "chain",
++                  "enhancers", "psychic", "btad", "ttad", "chia"}
++    unknown = set(config) - configured
++    if unknown:
++        raise ValueError(f"Unknown input manifest keys: {', '.join(sorted(unknown))}")
++    gtf = file_path(base, config.get("gtf"), "gtf")
++    gtex = file_path(base, config.get("gtex"), "gtex", directory=True)
++    panther = file_path(base, config.get("panther"), "panther")
++    tissue_path = file_path(base, config.get("tissues"), "tissues")
++    tissues = load_tissues(tissue_path)
++    if ("hgnc" in config) == ("uniprot" in config):
++        raise ValueError("Supply exactly one of hgnc (HGNC TSV) or uniprot (UniProt ID mapping)")
++    mapping_type = "hgnc" if "hgnc" in config else "uniprot"
++    mapping_path = file_path(base, config[mapping_type], mapping_type)
++    enhancers = coordinate_source(config.get("enhancers"), base, "enhancers")
++    psychic = samples(config, "psychic", tissues, base, "tissue")
++    btad = samples(config, "btad", tissues, base, "tissue")
++    ttad = samples(config, "ttad", tissues, base, "tissue")
++    chia = samples(config, "chia", tissues, base, "cell_type")
++
++    needs_chain = any(row["assembly"] == "GRCh37" for row in [enhancers, *psychic, *btad, *ttad, *chia])
++    chain = file_path(base, config["chain"], "chain") if "chain" in config else None
++    if needs_chain and chain is None:
++        raise ValueError("GRCh37 sources require the human hg19-to-hg38 chain")
++    lifter = grch38_convert.ChainLiftOver(chain) if needs_chain else None
++    if lifter is not None:
++        lifter.validate_human_builds()
++
++    run.parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(prefix=".peregrine-prepare-", dir=run.parent) as temporary:
++        work = Path(temporary) / "run"
++        inputs = work / "prepared"
++        rejects = work / "rejected"
++        for directory in (
++            inputs / "eQTL", inputs / "heirarchicalTAD/data", inputs / "chia_pet/mango",
++            inputs / "tad/domains", inputs / "gtex_v11_pairs", rejects,
++        ):
++            directory.mkdir(parents=True)
++        shutil.copyfile(manifest, work / "input_manifest.json")
++        shutil.copyfile(panther, inputs / "pantherGeneList.txt")
++        shutil.copyfile(tissue_path, inputs / "tissuetable_10092018.txt")
++        mapping_output = "hgnc.tsv" if mapping_type == "hgnc" else "UP000005640_9606.idmapping"
++        shutil.copyfile(mapping_path, inputs / "heirarchicalTAD" / mapping_output)
++
++        tracks = {"enhancers": stage_track(
++            enhancers, "enhancer", inputs / "CREbedDBenhancers_10092018",
++            rejects / "enhancers.tsv", lifter,
++        )}
++        psychic_rows = []
++        tracks["psychic"] = {}
++        for row in psychic:
++            sample = row["sample_id"]
++            name = f"data/{sample}.bed"
++            tracks["psychic"][sample] = stage_track(
++                row, "psychic", inputs / "heirarchicalTAD" / name, rejects / f"psychic-{sample}.tsv", lifter,
++            )
++            psychic_rows.append((sample, row["tissue"], name))
++        write_tsv(inputs / "heirarchicalTAD/samples.tsv", ("sample_id", "tissue", "path"), psychic_rows)
++
++        domain_rows = []
++        for kind, group in (("btad", btad), ("ttad", ttad)):
++            tracks[kind] = {}
++            for row in group:
++                sample = row["sample_id"]
++                name = f"domains/{kind}-{sample}.bed"
++                tracks[kind][sample] = stage_track(
++                    row, kind, inputs / "tad" / name, rejects / f"{kind}-{sample}.tsv", lifter,
++                )
++                domain_rows.append((kind, sample, row["tissue"], name))
++        write_tsv(inputs / "tad/samples.tsv", ("kind", "sample_id", "tissue", "path"), domain_rows)
++
++        chia_rows = []
++        tracks["chia"] = {}
++        for row in chia:
++            sample = row["sample_id"]
++            name = f"mango/{sample}.mango"
++            tracks["chia"][sample] = stage_track(
++                row, "mango", inputs / "chia_pet" / name, rejects / f"chia-{sample}.tsv", lifter,
++            )
++            chia_rows.append((sample, row["tissue"], row["target_protein"], name))
++        write_tsv(
++            inputs / "chia_pet/samples.tsv", ("sample_id", "cell_type", "target_protein", "mango_file"),
++            chia_rows,
++        )
++        annotation_counts = annotations_v11.prepare_annotations_v11(
++            gtf, inputs / "pantherGeneList.txt", inputs / "eQTL/exons_genes.txt", inputs / "tad/TSSgenesbed",
++        )
++        gtex_counts = gtex_v11.prepare_gtex_v11(gtex, inputs / "gtex_v11_pairs")
++        unknown_tissues = set(gtex_counts) - tissues.keys()
++        if unknown_tissues:
++            raise ValueError(f"GTEx v11 tissues missing from the crosswalk: {', '.join(sorted(unknown_tissues))}")
++        tissue_codes = [tissues[name] for name in gtex_counts]
++        if len(set(tissue_codes)) != len(tissue_codes):
++            raise ValueError("GTEx v11 tissues must have distinct tissue codes")
++        refs = {"gtf": gtf, "panther": panther, "tissues": tissue_path, mapping_type: mapping_path, "gtex": gtex}
++        if chain is not None:
++            refs["chain"] = chain
++        references = {}
++        for label, path in refs.items():
++            references[label] = {"source": str(path)}
++            if path.is_file():
++                references[label].update(digest(path))
++            else:
++                references[label]["members"] = {
++                    str(member.relative_to(path)): digest(member)
++                    for member in sorted(path.rglob(f"*{gtex_v11.PARQUET_SUFFIX}")) if member.is_file()
++                }
++        report = {
++            "schema": 1, "assembly": "GRCh38", "gtex_release": "v11",
++            "mapping_type": mapping_type, "references": references, "tracks": tracks,
++            "annotations": annotation_counts, "gtex_pairs_per_tissue": gtex_counts,
++            "prepared_files": {
++                str(path.relative_to(inputs)): digest(path)
++                for path in sorted(inputs.rglob("*")) if path.is_file()
++            },
++        }
++        (work / REPORT_NAME).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
++        if run.exists():
++            raise FileExistsError(f"Run directory already exists: {run}")
++        work.rename(run)
++    print(f"Prepared GRCh38 inputs and conversion audit in {run}", flush=True)
++
++
++def check(run):
++    inputs = run / "prepared"
++    report = json.loads((run / REPORT_NAME).read_text(encoding="utf-8"))
++    if (report.get("schema"), report.get("assembly"), report.get("gtex_release")) != (1, "GRCh38", "v11"):
++        raise ValueError("Prepared run has an unsupported input report")
++    if report.get("mapping_type") not in ("hgnc", "uniprot"):
++        raise ValueError("Prepared run has an unsupported gene mapping source")
++    actual = {str(path.relative_to(inputs)) for path in inputs.rglob("*") if path.is_file()}
++    expected = report.get("prepared_files")
++    if not isinstance(expected, dict) or not expected:
++        raise ValueError("Prepared run has no file inventory")
++    if actual != set(expected):
++        differences = ", ".join(sorted(actual ^ set(expected)))
++        raise ValueError(f"Prepared file inventory differs from the report: {differences}")
++    for name, metadata in expected.items():
++        if digest(inputs / name) != metadata:
++            raise ValueError(f"Prepared file changed after validation: {name}")
++    return report
++
++
++def run_step(cwd, script, *arguments):
++    print(f"Running {script.relative_to(CODE)}", flush=True)
++    subprocess.run(
++        [sys.executable, str(script), *(str(value) for value in arguments)], cwd=cwd, check=True,
++    )
++
++
++def validate_links(inputs, output):
++    """Check all published assay rows against the staged reference IDs."""
++    with (inputs / "CREbedDBenhancers_10092018").open(encoding="utf-8") as source:
++        enhancers = {line.rstrip("\r\n").split("\t")[3] for line in source}
++    with (inputs / "pantherGeneList.txt").open(encoding="utf-8") as source:
++        genes = {line.split("\t", 1)[0] for line in source}
++    tissues = set(load_tissues(inputs / "tissuetable_10092018.txt").values())
++
++    layouts = [EQTL_DETAIL, EQTL_SUMMARY, *(options[0] for name, options in ASSAYS.items() if name != "eQTL")]
++    counts = {}
++    for layout in layouts:
++        path = output / layout.path
++        if not path.is_file():
++            raise FileNotFoundError(f"Missing expected evidence output: {layout.path}")
++        if layout.header:
++            with path.open(encoding="utf-8") as source:
++                observed = tuple(source.readline().rstrip("\r\n").split("\t"))
++            if observed != layout.header:
++                raise ValueError(f"{layout.path}: missing expected header")
++        count = 0
++        for enhancer, gene, tissue in read_keys(path, layout):
++            if enhancer not in enhancers or gene not in genes or tissue not in tissues:
++                raise ValueError(f"{layout.path}: unknown enhancer, PANTHER gene or tissue ID: {enhancer}, {gene}, {tissue}")
++            count += 1
++        counts[layout.path] = count
++    return counts
++
++
++def process(run):
++    results = run / "results"
++    if results.exists():
++        raise FileExistsError(f"Results already exist: {results}")
++    report = check(run)
++    inputs = run / "prepared"
++    mapping_args = ()
++    if report["mapping_type"] == "hgnc":
++        mapping_args = ("--hgnc", inputs / "heirarchicalTAD/hgnc.tsv")
++    spec = importlib.util.spec_from_file_location("peregrine_verifier", CODE / "verify_peregrine.py")
++    verifier = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(verifier)
++    verifier.check_environment("full", False)
++    with tempfile.TemporaryDirectory(prefix=".peregrine-process-", dir=run) as temporary:
++        output = Path(temporary) / "results"
++        run_step(inputs, CODE / "eQTL/eqtl.py", output / "eQTL", "--prepared-v11", inputs / "gtex_v11_pairs")
++        run_step(inputs, CODE / "heirarchicalTAD/heirarchicalTAD.py", output / "heirarchicalTAD",
++                 "--samples", inputs / "heirarchicalTAD/samples.tsv", *mapping_args)
++        run_step(inputs, CODE / "chia_pet/ChIA_PET.py", output / "chia_pet",
++                 "--repo-root", inputs, "--manifest", inputs / "chia_pet/samples.tsv",
++                 "--promoters", inputs / "tad/TSSgenesbed")
++        for stage in verifier.TAD_STAGES:
++            args = ()
++            if stage == "TADorder":
++                args = ("--samples", inputs / "tad/samples.tsv")
++            elif stage == "cutdowntad":
++                args = ("--chia-links", output / "chia_pet/linksDBchia")
++            run_step(inputs, CODE / "tad" / f"{stage}.py", output / "tad", *args)
++        counts = validate_links(inputs, output)
++        (output / "link_counts.json").write_text(json.dumps(counts, indent=2) + "\n", encoding="utf-8")
++        if results.exists():
++            raise FileExistsError(f"Results already exist: {results}")
++        output.rename(results)
++    for name, count in counts.items():
++        if count == 0:
++            print(f"WARNING: no links in {name}; review input coverage and rejection logs", file=sys.stderr)
++    print(f"GRCh38 PEREGRINE outputs: {results}", flush=True)
++
++
++def main(argv=None):
++    parser = argparse.ArgumentParser(description=__doc__)
++    commands = parser.add_subparsers(dest="command", required=True)
++    for command in ("prepare", "all"):
++        sub = commands.add_parser(command)
++        sub.add_argument("manifest", type=Path)
++        sub.add_argument("run_directory", type=Path)
++    for command in ("check", "process"):
++        commands.add_parser(command).add_argument("run_directory", type=Path)
++    args = parser.parse_args(argv)
++    run = args.run_directory.resolve()
++    try:
++        if args.command in ("prepare", "all"):
++            prepare(args.manifest.resolve(), run)
++        if args.command in ("process", "all"):
++            process(run)
++        if args.command == "check":
++            check(run)
++            print(f"Verified prepared GRCh38 input inventory and checksums: {run}")
++    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, ImportError) as error:
++        print(f"ERROR: {error}", file=sys.stderr)
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/test_annotations_v11.py b/tests/test_annotations_v11.py
+new file mode 100644
+index 0000000..baef95d
+--- /dev/null
++++ b/tests/test_annotations_v11.py
+@@ -0,0 +1,142 @@
++import gzip
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "pre-processing"))
++from preprocess.annotations_v11 import GRCH38_SIZES, prepare_annotations_v11
++
++
++def gtf_row(chrom, feature, start, end, strand, gene, transcript=None, tags=()):
++    attrs = [f'gene_id "{gene}";', 'gene_type "protein_coding";']
++    if transcript:
++        attrs.append(f'transcript_id "{transcript}";')
++    attrs.extend(f'tag "{tag}";' for tag in tags)
++    return f'{chrom}\tHAVANA\t{feature}\t{start}\t{end}\t.\t{strand}\t.\t{" ".join(attrs)}\n'
++
++
++class TestV11Annotations(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory()
++        self.addCleanup(temporary.cleanup)
++        self.root = Path(temporary.name)
++        self.gtf = self.root / "gencode.gtf.gz"
++        self.panther = self.root / "pantherGeneList.txt"
++        genes = ("ENSG000001", "ENSG000002", "ENSG000003", "ENSG000004", "ENSG000007", "ENSG000001_PAR_Y")
++        self.panther.write_text("".join(f"HUMAN|HGNC={index}|UniProtKB=Q{index}\t{gene}\n"
++                                        for index, gene in enumerate(genes, 1)))
++        self.promoters = self.root / "prepared" / "promoters.bed"
++        self.exons = self.root / "prepared" / "exons.tsv"
++
++    def write_gtf(self, features, header="##description: human genome (GRCh38), version 47\n"):
++        with gzip.open(self.gtf, "wt") as gtffile:
++            gtffile.write(header)
++            gtffile.writelines(features)
++
++    def prepare(self):
++        return prepare_annotations_v11(self.gtf, self.panther, self.exons, self.promoters)
++
++    def test_shared_promoter_and_exon_coordinate_contract(self):
++        chr2_end = GRCH38_SIZES["chr2"]
++        features = [
++            gtf_row("chr1", "gene", 855, 3000, "+", "ENSG000001.7"),
++            gtf_row("chr1", "transcript", 855, 3000, "+", "ENSG000001.7", "ENST000001.1"),
++            gtf_row("chr1", "transcript", 1000, 3000, "+", "ENSG000001.7", "ENST000002.1", ("Ensembl_canonical",)),
++            gtf_row("chr1", "transcript", 1100, 3000, "+", "ENSG000001.7", "ENST000003.1", ("MANE_Select",)),
++            gtf_row("chr1", "exon", 1100, 1150, "+", "ENSG000001.7", "ENST000003.1"),
++            gtf_row("chr1", "exon", 855, 920, "+", "ENSG000001.7", "ENST000001.1"),
++            gtf_row("2", "gene", chr2_end - 1000, chr2_end - 50, "-", "ENSG000002.9"),
++            gtf_row("2", "transcript", chr2_end - 1000, chr2_end - 200, "-", "ENSG000002.9", "ENST000004.1", ("Ensembl_canonical",)),
++            gtf_row("2", "transcript", chr2_end - 1000, chr2_end - 50, "-", "ENSG000002.9", "ENST000005.1"),
++            gtf_row("chr3", "gene", 1, 3000, "+", "ENSG000003.2"),
++            gtf_row("chr3", "transcript", 200, 3000, "+", "ENSG000003.2", "ENST000006.1"),
++            gtf_row("chr3", "transcript", 400, 3000, "+", "ENSG000003.2", "ENST000007.1"),
++            gtf_row("chr3", "gene", 1, 600, "+", "ENSG000004.1"),
++            gtf_row("chr3", "gene", 2000, 3000, "-", "ENSG000007.4"),
++            gtf_row("chrX", "gene", 1100, 4800, "+", "ENSG000005.1"),
++            gtf_row("chrY", "gene", 1170, 4810, "+", "ENSG000001.7_PAR_Y"),
++            gtf_row("chrY", "exon", 1170, 1230, "+", "ENSG000001.7_PAR_Y"),
++            gtf_row("chrM", "exon", 500, 600, "+", "ENSG000006.1"),
++        ]
++        self.write_gtf(features)
++        audit = self.prepare()
++        self.assertEqual(
++            self.promoters.read_text().splitlines(),
++            [
++                "chr1\t499\t1099\tENSG000001",
++                f"chr2\t{chr2_end - 200}\t{chr2_end}\tENSG000002",
++                "chr3\t0\t199\tENSG000003",
++                "chr3\t3000\t3600\tENSG000007",
++                "chrY\t569\t1169\tENSG000001_PAR_Y",
++            ],
++        )
++        self.assertEqual(
++            self.exons.read_text().splitlines(),
++            [
++                "chr1\t1100\t1150\t-\tENSG000001\tprotein_coding\tKNOWN\tLCIZ",
++                "chr1\t855\t920\t-\tENSG000001\tprotein_coding\tKNOWN\tLCIZ",
++                "chrY\t1170\t1230\t-\tENSG000001_PAR_Y\tprotein_coding\tKNOWN\tLCIZ",
++            ],
++        )
++        self.assertEqual(audit["excluded_noncanonical_feature_rows"], 1)
++        self.assertEqual(audit["clipped_promoters"], 2)
++        self.assertEqual(audit["zero_width_promoters"], 1)
++        self.assertEqual(audit["promoter_tss_sources"],
++                         {"MANE_Select": 1, "Ensembl_canonical": 1, "upstream_transcript": 1, "gene_feature": 2})
++        forward = self.promoters.read_bytes()
++        self.write_gtf(reversed(features))
++        self.prepare()
++        self.assertEqual(self.promoters.read_bytes(), forward)
++
++    def test_reject_missing_wrong_or_ambiguous_build_before_publishing(self):
++        features = [
++            gtf_row("chr1", "gene", 1000, 3000, "+", "ENSG000001.7"),
++            gtf_row("chr1", "exon", 1000, 1150, "+", "ENSG000001.7"),
++        ]
++        self.write_gtf(features)
++        self.prepare()
++        prior_promoters, prior_exons = self.promoters.read_bytes(), self.exons.read_bytes()
++        for header in ("##genome-build GRCh37.p13\n",
++                       "##description: GRCh38 annotation mapped to GRCh37\n",
++                       "##provider: GENCODE\n"):
++            with self.subTest(header=header):
++                self.write_gtf(features, header)
++                with self.assertRaisesRegex(ValueError, "expected a GRCh38 GTF header"):
++                    self.prepare()
++                self.assertEqual(self.promoters.read_bytes(), prior_promoters)
++                self.assertEqual(self.exons.read_bytes(), prior_exons)
++
++    def test_chia_can_preflight_the_shared_bed_and_v7_gene_table(self):
++        (self.root / "tissuetable_10092018.txt").write_text("55\tK562\n")
++        (self.root / "CREbedDBenhancers_10092018").write_text("chr1\t2000\t2100\tE1\n")
++        manifest = self.root / "samples.tsv"
++        manifest.write_text("sample_id\tcell_type\ttarget_protein\tmango_file\ns1\tK562\tPOLR2A\ts1.mango\n")
++        (self.root / "s1.mango").write_text("chr1\t401\t1000\tchr1\t2000\t2100\t4\t0.001\n")
++        self.write_gtf([
++            gtf_row("chr1", "gene", 1000, 3000, "+", "ENSG000001.7"),
++            gtf_row("chr1", "exon", 1000, 1150, "+", "ENSG000001.7"),
++        ])
++        self.prepare()
++        command = [sys.executable, str(ROOT / "code/chia_pet/ChIA_PET.py"), str(self.root / "links"),
++                   "--repo-root", str(self.root), "--manifest", str(manifest), "--check-inputs"]
++        process = subprocess.run([*command, "--promoters", str(self.promoters)], capture_output=True, text=True)
++        self.assertEqual(process.returncode, 0, process.stderr)
++        self.assertIn("ChIA-PET inputs OK", process.stdout)
++
++        legacy = self.root / "genes.txt"
++        legacy.write_text("ENSG000001\t1000\t3000\t1000\t1\t1\n")
++        process = subprocess.run([*command, "--genes", str(legacy)], capture_output=True, text=True)
++        self.assertEqual(process.returncode, 0, process.stderr)
++
++        self.promoters.write_text("chr1\t1000\t1100\tENSG000008\n")
++        process = subprocess.run([*command, "--promoters", str(self.promoters)], capture_output=True, text=True)
++        self.assertEqual(process.returncode, 1)
++        self.assertIn("PANTHER-mapped promoter", process.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_compare_link_outputs.py b/tests/test_compare_link_outputs.py
+new file mode 100644
+index 0000000..ca4778d
+--- /dev/null
++++ b/tests/test_compare_link_outputs.py
+@@ -0,0 +1,128 @@
++import io
++import json
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++from compare_link_outputs import compare_results
++
++
++ROOT = Path(__file__).resolve().parents[1]
++EQTL = "eQTL/linksDBnumeqtl"
++PSYCHIC = "heirarchicalTAD/PSYCHIClinksDB"
++CHIA = "chia_pet/linksDBchia"
++TAD = "tad/linksDBtad"
++HEADER = "enhancer\tgene\ttissue\tnumber_of_eQTL\tassay\n"
++
++
++class TestCompareLinkOutputs(unittest.TestCase):
++    def setUp(self):
++        workspace = tempfile.TemporaryDirectory()
++        self.addCleanup(workspace.cleanup)
++        self.root = Path(workspace.name)
++        self.v7 = self.root / "converted_v7"
++        self.v11 = self.root / "v11"
++        for result in (self.v7, self.v11):
++            for filename in (EQTL, PSYCHIC, CHIA, TAD):
++                self.write(result, filename, HEADER if filename == EQTL else "")
++
++    def write(self, root, filename, value):
++        path = root / filename
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(value, encoding="utf-8")
++        return path
++
++    def test_per_assay_deduplication_and_differences(self):
++        self.write(self.v7, EQTL, HEADER + "same\tP1\t23\t8\t2\nsame\tP1\t23\t8\t2\nold\tP2\t23\t1\t2\n")
++        self.write(self.v11, EQTL, HEADER + "same\tP1\t23\t3\t2\nnew\tP3\t23\t1\t2\n")
++        self.write(self.v7, PSYCHIC, "h\tP4\t49\t0.02\t4\n")
++        self.write(self.v11, PSYCHIC, "h\tP4\t49\t0.01\t4\n")
++        self.write(self.v7, CHIA, "c\tP5\t55\t1\n")
++        self.write(self.v11, CHIA, "c\tP5\t56\t1\n")
++        differences = io.StringIO()
++        assays = compare_results(self.v7, self.v11, sample_limit=1, differences=differences)["assays"]
++        eqtl = assays["eQTL"]
++        self.assertEqual((eqtl["v7_rows"], eqtl["v7_unique"], eqtl["v11_unique"]), (3, 2, 2))
++        self.assertEqual((eqtl["shared"], eqtl["v7_only"], eqtl["v11_only"]), (1, 1, 1))
++        self.assertAlmostEqual(eqtl["jaccard"], 1 / 3)
++        self.assertEqual(eqtl["difference_examples"]["v11_only"][0]["enhancer_id"], "new")
++        self.assertEqual(assays["PSYCHIC"]["jaccard"], 1)
++        self.assertEqual(assays["ChIA-PET"]["jaccard"], 0)
++        self.assertIsNone(assays["TAD"]["jaccard"])
++        self.assertIn("eQTL\tv7_only\told\tP2\t23\t2\n", differences.getvalue())
++        self.assertIn("ChIA-PET\tv11_only\tc\tP5\t56\t1\n", differences.getvalue())
++
++    def test_variant_ids_can_differ_in_detail_fallback(self):
++        for result, variant in ((self.v7, "1_100_A_G_b37"), (self.v11, "chr1_180_A_G_b38")):
++            (result / EQTL).unlink()
++            self.write(result, "eQTL/linksDBeqtl", f"shared\tP1\t{variant}\t1e-4\t30\t2\n")
++        eqtl = compare_results(self.v7, self.v11)["assays"]["eQTL"]
++        self.assertEqual(eqtl["v7_file"], "eQTL/linksDBeqtl")
++        self.assertEqual(eqtl["shared"], 1)
++
++    def test_enhancer_map_preserves_cross_release_key(self):
++        self.write(self.v7, PSYCHIC, "old\tP1\t49\t0.02\t4\n")
++        self.write(self.v11, PSYCHIC, "new\tP1\t49\t0.02\t4\n")
++        mapping = self.write(self.root, "map.tsv", "v7_enhancer_id\tv11_enhancer_id\nold\tnew\n")
++        assay = compare_results(self.v7, self.v11, enhancer_map=mapping)["assays"]["PSYCHIC"]
++        self.assertEqual((assay["v7_remapped_rows"], assay["shared"]), (1, 1))
++        self.write(self.v7, TAD, "new\tP2\t65\t3\n")
++        with self.assertRaisesRegex(ValueError, "both map to"):
++            compare_results(self.v7, self.v11, enhancer_map=mapping)
++
++    def test_missing_or_malformed_result_does_not_replace_report(self):
++        self.write(self.v11, TAD, "e\tP1\t65\t1\n")
++        report = self.write(self.root, "report.json", "previous report\n")
++        differences = self.write(self.root, "diff.tsv", "previous differences\n")
++        command = [
++            sys.executable, str(ROOT / "compare_link_outputs.py"), str(self.v7), str(self.v11),
++            "--json", str(report), "--differences", str(differences),
++        ]
++        run = subprocess.run(command, capture_output=True, text=True)
++        self.assertEqual(run.returncode, 1)
++        self.assertIn("linksDBtad:1: expected assay 3", run.stderr)
++        self.assertEqual(report.read_text(), "previous report\n")
++        self.assertEqual(differences.read_text(), "previous differences\n")
++
++        (self.v11 / TAD).unlink()
++        run = subprocess.run(command, capture_output=True, text=True)
++        self.assertEqual(run.returncode, 1)
++        self.assertIn("expected tad/linksDBtad", run.stderr)
++
++        self.write(self.v11, TAD, "e\tP1\t65\t3\n")
++        run = subprocess.run(command, capture_output=True, text=True)
++        self.assertEqual(run.returncode, 0, run.stderr)
++        self.assertEqual(json.loads(report.read_text())["assays"]["TAD"]["v11_only"], 1)
++        self.assertIn("TAD\tv11_only\te\tP1\t65\t3", differences.read_text())
++
++    def test_extracted_archive_root_resolves_associations(self):
++        archive_root = self.root / "final_grch38"
++        archive_root.mkdir()
++        self.v7.rename(archive_root / "associations")
++        result = compare_results(archive_root, self.v11)
++        self.assertEqual(result["v7_results"], str(archive_root / "associations"))
++        self.assertEqual(result["assays"]["eQTL"]["shared"], 0)
++        summary = archive_root / "associations" / EQTL
++        run = subprocess.run([
++            sys.executable, str(ROOT / "compare_link_outputs.py"), str(archive_root), str(self.v11),
++            "--json", str(summary),
++        ], capture_output=True, text=True)
++        self.assertEqual(run.returncode, 1)
++        self.assertIn("distinct", run.stderr)
++        self.assertEqual(summary.read_text(), HEADER)
++
++    def test_cli_rejects_report_target_that_is_an_input(self):
++        command = [
++            sys.executable, str(ROOT / "compare_link_outputs.py"), str(self.v7), str(self.v11),
++            "--json", str(self.v7 / EQTL),
++        ]
++        run = subprocess.run(command, capture_output=True, text=True)
++        self.assertEqual(run.returncode, 1)
++        self.assertIn("distinct", run.stderr)
++        self.assertEqual((self.v7 / EQTL).read_text(), HEADER)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_grch38_convert.py b/tests/test_grch38_convert.py
+new file mode 100644
+index 0000000..0c12b92
+--- /dev/null
++++ b/tests/test_grch38_convert.py
+@@ -0,0 +1,169 @@
++"""Conversion and schema checks with deterministic synthetic UCSC chain data."""
++
++import gzip
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pre-processing"))
++
++from preprocess.grch38_convert import ChainLiftOver, LiftedInterval, UnmappedInterval, stage_intervals
++
++
++CHAIN = """chain 100 chr1 249250621 + 100 500 chr1 248956422 + 1100 1500 1
++400
++
++chain 50 chr1 249250621 + 410 450 chr4 190214555 + 100 140 2
++40
++
++chain 50 chr1 249250621 + 800 900 chr4 190214555 + 700 800 3
++100
++
++chain 90 chr2 243199373 + 100 300 chr2 242193529 - 200 400 4
++200
++
++chain 90 chr3 198022430 + 100 200 chr3 198295559 + 1000 1098 5
++40 4 2
++56
++"""
++
++
++class CoordinateConversionTests(unittest.TestCase):
++    def setUp(self):
++        working = tempfile.TemporaryDirectory()
++        self.addCleanup(working.cleanup)
++        self.root = Path(working.name)
++        chain = self.root / "forward.chain.gz"
++        with gzip.open(chain, "wt", encoding="utf-8") as handle:
++            handle.write(CHAIN)
++        self.lifter = ChainLiftOver(chain)
++        self.lifter.validate_human_builds()
++
++    def stage(self, kind, content, assembly="GRCh37", **options):
++        source = self.root / f"{kind}.source.gz"
++        destination = self.root / f"{kind}.bed"
++        rejects = self.root / f"{kind}.rejects.tsv"
++        with gzip.open(source, "wt", encoding="utf-8") as handle:
++            handle.write(content)
++        counts = stage_intervals(
++            source, destination, kind, assembly,
++            lifter=self.lifter, rejected=rejects, **options,
++        )
++        return destination.read_text(), rejects.read_text(), counts
++
++    def test_liftover_aligns_ends_through_gaps_and_rejects_distinct_targets(self):
++        self.assertEqual(self.lifter.lift("chr3", 100, 200), LiftedInterval("chr3", 1000, 1098))
++        for interval in ((130, 142), (142, 170), (130, 165)):
++            with self.subTest(interval=interval), self.assertRaisesRegex(UnmappedInterval, "unmapped"):
++                self.lifter.lift("chr3", *interval)
++        with self.assertRaisesRegex(UnmappedInterval, "ambiguous"):
++            self.lifter.lift("1", 430, 435)
++
++    def test_rejects_reversed_or_malformed_chain_headers(self):
++        broken = self.root / "broken.chain"
++        broken.write_text(CHAIN.replace("400\n\n", "390\n\n", 1))
++        with self.assertRaisesRegex(ValueError, "endpoint"):
++            ChainLiftOver(broken)
++        broken.write_text(CHAIN.replace("249250621", "248956422").replace("248956422 + 1100", "249250621 + 1100"))
++        with self.assertRaisesRegex(ValueError, "GRCh37-to-GRCh38"):
++            ChainLiftOver(broken).validate_human_builds()
++
++    def test_enhancer_id_and_psychic_payload_survive_and_rejections_are_counted(self):
++        output, rejected, counts = self.stage(
++            "enhancer", "track name=test\n1\t110\t120\tEH37E1\nchr1\t430\t435\tEH37E2\n",
++        )
++        self.assertEqual(output, "chr1\t1110\t1120\tEH37E1\n")
++        self.assertIn("3\tambiguous_mapping\tchr1", rejected)
++        self.assertEqual(counts, {"kept": 1, "rejected": 1, "skipped": 1, "ambiguous_mapping": 1})
++        output, rejected, counts = self.stage(
++            "psychic", "chr1\t-1\t40\tfoo\nchr1\t111\t122\tGENE:-2kb:0:4e-4:ABC\n",
++        )
++        self.assertEqual(output, "chr1\t1111\t1122\tGENE:-2kb:0:4e-4:ABC\n")
++        self.assertIn("1\tnegative_coordinate\t", rejected)
++        self.assertEqual(counts["kept"], 1)
++
++    def test_boundary_tad_rewrites_both_names_and_reorders_reverse_map(self):
++        output, rejected, counts = self.stage(
++            "btad",
++            "chr1\t110\t280\tA|hg19|chr1:110-120___B|hg19|chr1:270-280\t0.8\n"
++            "chr2\t110\t190\tC|hg19|chr2:110-130___D|GRCh37|chr2:170-190\t0.2\n"
++            "chr1\t110\t850\tE|hg19|chr1:110-120___F|hg19|chr1:840-850\t0.1\n",
++        )
++        self.assertEqual(
++            output,
++            "chr1\t1110\t1280\tA|hg38|chr1:1110-1120___B|hg38|chr1:1270-1280\t0.8\n"
++            "chr2\t242193239\t242193319\tD|hg38|chr2:242193239-242193259___"
++            "C|hg38|chr2:242193299-242193319\t0.2\n",
++        )
++        self.assertIn("incoherent_mapped_boundaries", rejected)
++        self.assertEqual(counts["rejected"], 1)
++
++    def test_linear_tad_validates_outer_and_tag_coordinates(self):
++        output, rejected, counts = self.stage(
++            "ttad",
++            "chr1\t100\t280\tDomain|hg19|chr1:101-280\t1000\n"
++            "chr1\t130\t250\tWrong|hg19|chr1:132-250\t1000\n",
++            embedded_coordinates="one-based-closed",
++        )
++        self.assertEqual(output, "chr1\t1100\t1280\tDomain|hg38|chr1:1100-1280\t1000\n")
++        self.assertIn("inconsistent_tad_interval", rejected)
++        self.assertEqual(counts["rejected"], 1)
++
++    def test_interaction_requires_both_anchors_and_preserves_pair_metadata(self):
++        output, rejected, counts = self.stage(
++            "mango",
++            "chr1\t100\t101\tchr1\t270\t280\t12\t1e-7\n"
++            "chr1\t100\t101\tchr1\t700\t710\t9\t2e-7\n",
++        )
++        self.assertEqual(output, "chr1\t1100\t1101\tchr1\t1270\t1280\t12\t1e-7\n")
++        self.assertIn("unmapped_interval", rejected)
++        self.assertEqual(counts["rejected"], 1)
++
++    def test_grch38_native_checks_bounds_and_converts_one_based_single_base(self):
++        output, rejected, counts = self.stage(
++            "enhancer",
++            "chr1\t1\t1\tfirst\nchr1\t248956422\t248956422\tlast\nchr1\t248956423\t248956423\texcess\n",
++            assembly="GRCh38", coordinates="one-based-closed",
++        )
++        self.assertEqual(output, "chr1\t0\t1\tfirst\nchr1\t248956421\t248956422\tlast\n")
++        self.assertIn("coordinate_exceeds_chromosome_length", rejected)
++        self.assertEqual(counts["kept"], 2)
++
++    def test_metadata_with_contradictory_build_is_rejected(self):
++        output, rejected, counts = self.stage(
++            "btad", "chr1\t10\t280\tA|hg19|chr1:10-120___B|hg38|chr1:270-280\t0.8\n",
++            assembly="GRCh38",
++        )
++        self.assertEqual(output, "")
++        self.assertIn("tad_assembly_mismatch", rejected)
++        self.assertEqual(counts["rejected"], 1)
++
++    def test_shared_source_locus_stays_coherent_across_assays(self):
++        enhancer, _, _ = self.stage("enhancer", "chr1\t110\t125\tE1\n")
++        psychic, _, _ = self.stage("psychic", "chr1\t105\t140\tGENE:payload\n")
++        btad, _, _ = self.stage(
++            "btad", "chr1\t100\t150\tA|hg19|chr1:100-104___B|hg19|chr1:144-150\t0.8\n",
++        )
++        ttad, _, _ = self.stage("ttad", "chr1\t100\t150\tTAD|hg19|chr1:100-150\t1000\n")
++        mango, _, _ = self.stage("mango", "chr1\t110\t125\tchr1\t140\t145\t8\t2e-7\n")
++        chrom, start, end, _ = enhancer.strip().split("\t")
++        for record in (psychic, btad, ttad):
++            assay_chrom, assay_start, assay_end = record.strip().split("\t")[:3]
++            self.assertEqual(assay_chrom, chrom)
++            self.assertLessEqual(int(assay_start), int(start))
++            self.assertGreaterEqual(int(assay_end), int(end))
++        self.assertEqual(mango.strip().split("\t")[:3], [chrom, start, end])
++
++    def test_validates_coordinates_field_and_output_paths(self):
++        path = self.root / "original.bed"
++        path.write_text("chr1\t10\t20\tID\n")
++        with self.assertRaisesRegex(ValueError, "paths must be distinct"):
++            stage_intervals(path, path, "enhancer", "GRCh38")
++        with self.assertRaisesRegex(ValueError, "one-based-closed"):
++            stage_intervals(path, self.root / "out", "enhancer", "GRCh38", coordinates="gff-like")
++        self.assertEqual(path.read_text(), "chr1\t10\t20\tID\n")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_gtex_v11.py b/tests/test_gtex_v11.py
+new file mode 100644
+index 0000000..1ff2727
+--- /dev/null
++++ b/tests/test_gtex_v11.py
+@@ -0,0 +1,161 @@
++import csv
++from importlib import util
++from io import StringIO
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tarfile
++import tempfile
++import unittest
++
++ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(ROOT / "pre-processing"))
++from preprocess import gtex_v11
++
++SPEC = util.spec_from_file_location("peregrine_eqtl", ROOT / "code/eQTL/eqtl.py")
++eqtl = util.module_from_spec(SPEC)
++SPEC.loader.exec_module(eqtl)
++
++
++class GTExV11Test(unittest.TestCase):
++    def setUp(self):
++        temporary = tempfile.TemporaryDirectory()
++        self.addCleanup(temporary.cleanup)
++        self.root = Path(temporary.name)
++
++    def test_stage_checks_release_and_preserves_native_id(self):
++        row = gtex_v11._prepared_row("chrY_120_A_AC_b38", "ENSG1.7_PAR_Y", 1e-9, "Colon_Sigmoid")
++        self.assertEqual(row, "chrY\t120\t120\tchrY_120_A_AC_b38\tENSG1.7_PAR_Y_1e-09_Colon_Sigmoid\n")
++        with self.assertRaisesRegex(ValueError, "_b38"):
++            gtex_v11._prepared_row("1_120_A_C_b37", "ENSG1.7", 1e-9, "Colon_Sigmoid")
++        with self.assertRaisesRegex(ValueError, "phenotype ID"):
++            gtex_v11._prepared_row("chr1_120_A_C_b38", "chr1:200:300_cluster", 1e-9, "Colon_Sigmoid")
++        with self.assertRaisesRegex(ValueError, "p-value"):
++            gtex_v11._prepared_row("chr1_120_A_C_b38", "ENSG1.7", float("nan"), "Colon_Sigmoid")
++
++    def test_exclusion_checks_every_exon_chromosome_and_boundary(self):
++        source = self.root / ("Colon_Sigmoid" + eqtl.PREPARED_V11_SUFFIX)
++        exons = self.root / "exons"
++        exons.write_text(
++            "chr1\t100\t120\t-\tENSG1.7\tprotein_coding\tKNOWN\t-\n"
++            "chr1\t140\t160\t-\tENSG1.7\tprotein_coding\tKNOWN\t-\n"
++            "chr1\t121\t140\t-\tENSG2\tprotein_coding\tKNOWN\t-\n"
++            "chrY\t7\t11\t-\tENSG1.7_PAR_Y\tprotein_coding\tKNOWN\t-\n"
++        )
++        source.write_text("".join(
++            gtex_v11._prepared_row(variant, gene, 0.1, "Colon_Sigmoid")
++            for variant, gene in (
++                ("chr1_100_A_G_b38", "ENSG1.7"),
++                ("chr1_120_A_G_b38", "ENSG1.7"),
++                ("chr1_121_A_G_b38", "ENSG1"),
++                ("chr1_140_A_G_b38", "ENSG1.7"),
++                ("chr1_160_A_G_b38", "ENSG1.7"),
++                ("chr2_121_A_G_b38", "ENSG1"),
++                ("chrY_7_A_G_b38", "ENSG1.7_PAR_Y"),
++                ("chr1_121_A_G_b38", "ENSG3"),
++            )
++        ))
++        bed, overlaps, unmatched = StringIO(), StringIO(), StringIO()
++        counts = eqtl.filter_v11_pairs(
++            source, "Colon_Sigmoid", {"ENSG1": "HUMAN|UniProtKB=A"},
++            eqtl.closed_exon_index(exons), bed, overlaps, unmatched,
++        )
++        self.assertEqual(
++            counts,
++            {"input": 8, "own_exon": 5, "without_panther": 1,
++             "without_same_chromosome_annotation": 1, "eligible": 1},
++        )
++        self.assertEqual(bed.getvalue(), "chr1\t120\t121\tchr1_121_A_G_b38|0.1|HUMAN|UniProtKB=A\n")
++        self.assertEqual(len(overlaps.getvalue().splitlines()), 5)
++        self.assertIn("chr2_121_A_G_b38", unmatched.getvalue())
++
++    def test_prepared_points_reject_mixed_build_position_or_tissue(self):
++        source = self.root / "Lung.bed"
++        for row in (
++            "chr1\t8\t8\tchr1_8_A_G_b37\tENSG1.1_0.1_Lung\n",
++            "chr1\t8\t8\tchr1_7_A_G_b38\tENSG1.1_0.1_Lung\n",
++            "chr1\t8\t8\tchr2_8_A_G_b38\tENSG1.1_0.1_Lung\n",
++            "chr1\t8\t8\tchr1_8_A_G_b38\tENSG1.1_0.1_Colon_Sigmoid\n",
++        ):
++            with self.subTest(row=row):
++                source.write_text(row)
++                with self.assertRaisesRegex(ValueError, "invalid GTEx v11 prepared row"):
++                    list(eqtl.prepared_pairs(source, "Lung"))
++
++    def test_rejects_unknown_tissue_before_bedtools(self):
++        source = self.root / "prepared"
++        source.mkdir()
++        (source / ("Kidney_Cortex" + eqtl.PREPARED_V11_SUFFIX)).touch()
++        (self.root / "tissuetable_10092018.txt").write_text("31\tLung\n")
++        with self.assertRaisesRegex(ValueError, "Missing GTEx v11 tissue code for 'Kidney_Cortex'"):
++            eqtl.run_prepared_v11(source, self.root / "out", self.root)
++        self.assertFalse((self.root / "out").exists())
++
++    def test_parquet_directory_and_tar_agree(self):
++        try:
++            import pyarrow as pa
++            import pyarrow.parquet as pq
++        except ImportError:
++            self.skipTest("PyArrow is unavailable")
++        source_dir = self.root / "Sourced"
++        source_dir.mkdir()
++        source = source_dir / ("Colon_Sigmoid" + gtex_v11.PARQUET_SUFFIX)
++        pq.write_table(pa.table({
++            "phenotype_id": ["ENSG1.2"], "variant_id": ["chr1_250_A_C_b38"], "pval_nominal": [0.1]
++        }), source)
++        archive = self.root / "GTEx_Analysis_v11_eQTL.tar"
++        with tarfile.open(archive, "w") as out:
++            out.add(source, arcname="./GTEx_Analysis_v11_eQTL/" + source.name)
++        output_from_directory, output_from_tar = self.root / "direct", self.root / "archive"
++        self.assertEqual(gtex_v11.prepare_gtex_v11(source_dir, output_from_directory), {"Colon_Sigmoid": 1})
++        self.assertEqual(gtex_v11.prepare_gtex_v11(archive, output_from_tar), {"Colon_Sigmoid": 1})
++        name = "Colon_Sigmoid" + eqtl.PREPARED_V11_SUFFIX
++        self.assertEqual((output_from_directory / name).read_bytes(), (output_from_tar / name).read_bytes())
++        self.assertEqual((output_from_tar / name).read_text(), "chr1\t250\t250\tchr1_250_A_C_b38\tENSG1.2_0.1_Colon_Sigmoid\n")
++
++    def test_duplicate_tar_tissue_is_not_silently_replaced(self):
++        source = self.root / ("Lung" + gtex_v11.PARQUET_SUFFIX)
++        source.write_bytes(b"Parquet bytes do not need to be read for this inventory check")
++        archive = self.root / "source.tar"
++        with tarfile.open(archive, "w") as out:
++            out.add(source, arcname="A/" + source.name)
++            out.add(source, arcname="B/" + source.name)
++        with self.assertRaisesRegex(ValueError, "multiple GTEx v11.*Lung"):
++            gtex_v11.prepare_gtex_v11(archive, self.root / "outputs")
++        self.assertFalse((self.root / "outputs").exists())
++
++    @unittest.skipUnless(shutil.which("bedtools"), "BEDTools is unavailable")
++    def test_cli_reports_links_and_summary_using_true_bed_edges(self):
++        source = self.root / "prep"
++        source.mkdir()
++        (self.root / "eQTL").mkdir()
++        (self.root / "eQTL/exons_genes.txt").write_text("chr1\t10\t15\t-\tENSG1\tprotein_coding\tKNOWN\t-\n")
++        panther_id = "HUMAN|UniProtKB=A"
++        (self.root / "pantherGeneList.txt").write_text(f"{panther_id}\tENSG1\n")
++        (self.root / "tissuetable_10092018.txt").write_text("23\tColon Sigmoid\n")
++        (self.root / "CREbedDBenhancers_10092018").write_text("chr1\t15\t17\tE1\nchr1\t17\t18\tE2\n")
++        (source / ("Colon_Sigmoid" + eqtl.PREPARED_V11_SUFFIX)).write_text("".join(
++            gtex_v11._prepared_row(variant, "ENSG1.2", 0.1, "Colon_Sigmoid")
++            for variant in (
++                "chr1_15_A_C_b38", "chr1_16_A_C_b38", "chr1_16_A_C_b38",
++                "chr1_17_A_C_b38", "chr1_18_A_C_b38", "chr1_19_A_C_b38",
++            )
++        ))
++        output = self.root / "out"
++        result = subprocess.run(
++            [sys.executable, ROOT / "code/eQTL/eqtl.py", output, "--prepared-v11", source],
++            cwd=self.root, capture_output=True, text=True,
++        )
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual((output / "linksDBeqtl").read_text().splitlines(), [
++            f"E1\t{panther_id}\tchr1_16_A_C_b38\t0.1\t23\t2",
++            f"E1\t{panther_id}\tchr1_17_A_C_b38\t0.1\t23\t2",
++            f"E2\t{panther_id}\tchr1_18_A_C_b38\t0.1\t23\t2",
++        ])
++        self.assertEqual((output / "linksDBnumeqtl").read_text(),
++                         eqtl.SUMMARY_HEADER + f"E1\t{panther_id}\t23\t2\t2\nE2\t{panther_id}\t23\t1\t2\n")
++        with (output / "eqtl_v11_audit.tsv").open() as audit:
++            counts = next(csv.DictReader(audit, delimiter="\t"))
++        self.assertEqual([counts[name] for name in ("input", "own_exon", "enhancer_intersections", "links")],
++                         ["6", "1", "4", "3"])
+diff --git a/tests/test_psychic_v11.py b/tests/test_psychic_v11.py
+new file mode 100644
+index 0000000..d73b667
+--- /dev/null
++++ b/tests/test_psychic_v11.py
+@@ -0,0 +1,106 @@
++import importlib.util
++import os
++from pathlib import Path
++from tempfile import TemporaryDirectory
++import unittest
++from unittest.mock import patch
++
++
++PROJECT = Path(__file__).resolve().parents[1]
++SOURCE = PROJECT / 'code' / 'heirarchicalTAD' / 'heirarchicalTAD.py'
++SPEC = importlib.util.spec_from_file_location('peregrine_psychic', SOURCE)
++psychic = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(psychic)
++
++
++class PsychicV11Tests(unittest.TestCase):
++    def test_manifest_requires_unique_sample_ids_and_mapped_tissues(self):
++        with TemporaryDirectory() as temp:
++            root = Path(temp)
++            (root / 'legacy-name.bed').touch()
++            manifest = root / 'samples.tsv'
++            manifest.write_text('sample_id\ttissue\tpath\nrow1\tIMR90\tlegacy-name.bed\n')
++            self.assertEqual(
++                psychic.load_samples(manifest, {'IMR90': '54'}),
++                {'row1': ('IMR90', root / 'legacy-name.bed')},
++            )
++            with self.assertRaisesRegex(ValueError, 'no tissue code'):
++                psychic.load_samples(manifest, {'hES': '50'})
++            with manifest.open('a') as out:
++                out.write('row1\tIMR90\tlegacy-name.bed\n')
++            with self.assertRaisesRegex(ValueError, 'duplicate sample ID'):
++                psychic.load_samples(manifest, {'IMR90': '54'})
++
++    def test_hgnc_formats_prioritize_approved_id_and_reject_ambiguous_fallback(self):
++        with TemporaryDirectory() as temp:
++            root = Path(temp)
++            current = root / 'hgnc-current.tsv'
++            current.write_text(
++                'hgnc_id\tsymbol\tstatus\tuniprot_ids\tensembl_gene_id\n'
++                'HGNC:1\tGENE1\tApproved\tP2\tENSG000001.3\n'
++                'HGNC:7\tAMBIG\tApproved\tP1|P2\tENSG000001.3\n'
++                'HGNC:9\tOLD\tEntry Withdrawn\tP2\tENSG000002.3\n'
++            )
++            legacy = root / 'hgnc-legacy.tsv'
++            legacy.write_text(
++                'HGNC ID\tStatus\tApproved symbol\tApproved name\tUniProt accession\tEnsembl gene ID\n'
++                'HGNC:8\tApproved\tENSEMBL_ONLY\tTest gene\t\tENSG000002.3\n'
++            )
++            panther = root / 'pantherGeneList.txt'
++            first = 'HUMAN|HGNC=1|UniProtKB=P1'
++            second = 'HUMAN|HGNC=2|UniProtKB=P2'
++            panther.write_text(f'{first}\tENSG000001\n{second}\tENSG000002.1\n')
++            records = list(psychic.hgnc_records(current)) + list(psychic.hgnc_records(legacy))
++            known, resolved = psychic.approve_symbol_links(
++                records, psychic.v11_panther_lookup(panther), root / 'normalized.tsv',
++            )
++            self.assertEqual(known, {'GENE1', 'AMBIG', 'ENSEMBL_ONLY'})
++            self.assertEqual(resolved, {'GENE1': first, 'ENSEMBL_ONLY': second})
++
++    def test_uniprot_fallback_drops_conflicting_accession_records(self):
++        with TemporaryDirectory() as temp:
++            source = Path(temp) / 'mapping.tsv'
++            source.write_text(
++                'P1\tGene_Name\tGOOD\nP1\tHGNC\tHGNC:1\nP1\tEnsembl\tENSG000001.2\n'
++                'P2\tGene_Name\tA\nP2\tGene_Name\tB\nP2\tHGNC\tHGNC:2\n'
++                'P3\tRefSeq\tIGNORED\n'
++            )
++            self.assertEqual(list(psychic.uniprot_records(source)), [('HGNC:1', 'GOOD', 'P1', 'ENSG000001')])
++
++    def test_explicit_samples_keep_real_tissue_and_psychic_pvalue_field(self):
++        with TemporaryDirectory() as temp:
++            root = Path(temp)
++            data = root / 'input-name-does-not-identify-tissue.bed'
++            data.write_text('chr1\t-10\t0\tREMOVED:0:0\nchr1\t100\t200\tGENE1:-20Kb:1e-5:4e-9\n')
++            manifest = root / 'samples.tsv'
++            manifest.write_text(
++                'sample_id\ttissue\tpath\n'
++                f'row1\tIMR90\t{data.name}\nrow2\thES\t{data.name}\n'
++            )
++            panther_id = 'HUMAN|HGNC=1|UniProtKB=P1'
++            (root / 'pantherGeneList.txt').write_text(f'{panther_id}\tENSG000001\n')
++            direct = root / 'hgnc.tsv'
++            direct.write_text('hgnc_id\tsymbol\tuniprot_ids\tensembl_gene_id\nHGNC:1\tGENE1\t\t\n')
++            output = root / 'output'
++            output.mkdir()
++
++            def record_overlap(enhancer_path, predictions, intersection):
++                self.assertEqual(enhancer_path, 'CREbedDBenhancers_10092018')
++                self.assertEqual(predictions.read_text(), 'chr1\t100\t200\tGENE1:-20Kb:1e-5:4e-9\n')
++                intersection.write_text('chr1\t110\t190\tE1\t' + predictions.read_text())
++
++            previous = Path.cwd()
++            try:
++                os.chdir(root)
++                with patch.object(psychic, 'bedtoolIntersect', side_effect=record_overlap):
++                    psychic.run_samples(output, manifest, direct, {'IMR90': '54', 'hES': '50'})
++            finally:
++                os.chdir(previous)
++            self.assertEqual(
++                (output / 'PSYCHIClinksDB').read_text(),
++                f'E1\t{panther_id}\t54\t1e-5\t4\nE1\t{panther_id}\t50\t1e-5\t4\n',
++            )
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tests/test_tad_v11.py b/tests/test_tad_v11.py
+new file mode 100644
+index 0000000..74e58ca
+--- /dev/null
++++ b/tests/test_tad_v11.py
+@@ -0,0 +1,112 @@
++import importlib.util
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++
++ROOT = Path(__file__).resolve().parents[1]
++TADORDER = ROOT / "code/tad/TADorder.py"
++MANIFEST_HEADER = "kind\tsample_id\ttissue\tpath\n"
++BOUNDARY = "b1|hg38|chr1:100-121___b2|hg38|chr1:200-221"
++LINEAR = "tad1|hg38|chr1:110-211"
++
++
++class TestTadV11(unittest.TestCase):
++    def setUp(self):
++        workspace = tempfile.TemporaryDirectory()
++        self.addCleanup(workspace.cleanup)
++        self.root = Path(workspace.name)
++        self.result = self.root / "results"
++
++    def write(self, name, content):
++        path = self.root / name
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(content, encoding="utf-8")
++        return path
++
++    def tadorder(self, *args):
++        return subprocess.run(
++            [sys.executable, str(TADORDER), str(self.result), *map(str, args)],
++            cwd=self.root, capture_output=True, text=True,
++        )
++
++    def test_manifest_midpoints_and_explicit_tissues(self):
++        boundary = f"chr1\t100\t221\t{BOUNDARY}\t0.8\n"
++        self.write("staging/boundary.bed", boundary * 2)
++        self.write("staging/linear1.bed", f"chr1\t110\t211\t{LINEAR}\t1\n")
++        self.write("staging/linear2.bed", f"chr1\t110\t211\t{LINEAR}\t2\n")
++        manifest = self.write("staging/samples.tsv", MANIFEST_HEADER + (
++            "btad\tfirst\tT47D\tboundary.bed\n"
++            "btad\tsecond\tT47D\tboundary.bed\n"
++            "ttad\tfirst\tCaki2\tlinear1.bed\n"
++            "ttad\tthird\tLNCap_clone_FGC\tlinear2.bed\n"
++        ))
++        run = self.tadorder("--samples", manifest)
++        self.assertEqual(run.returncode, 0, run.stderr)
++        self.assertEqual((self.result / "bTADorder").read_text(), (
++            f"chr1\t110\t211\tfirst::{BOUNDARY}\t0.8|T47D\n"
++            f"chr1\t110\t211\tsecond::{BOUNDARY}\t0.8|T47D\n"
++        ))
++        self.assertEqual((self.result / "tTADorder").read_text(), (
++            f"chr1\t110\t211\tfirst::{LINEAR}\t1|Caki2\n"
++            f"chr1\t110\t211\tthird::{LINEAR}\t2|LNCap_clone_FGC\n"
++        ))
++
++    def test_same_tissue_samples_do_not_create_cross_sample_link(self):
++        self.write("boundary.bed", f"chr1\t100\t221\t{BOUNDARY}\t0.8\n")
++        self.write("linear.bed", f"chr1\t110\t211\t{LINEAR}\t1\n")
++        samples = self.write("samples.tsv", MANIFEST_HEADER + (
++            "btad\tfirst\tCaki2\tboundary.bed\n"
++            "ttad\tfirst\tCaki2\tlinear.bed\n"
++            "ttad\tsecond\tCaki2\tlinear.bed\n"
++        ))
++        run = self.tadorder("--samples", samples)
++        self.assertEqual(run.returncode, 0, run.stderr)
++        first, second = (self.result / "tTADorder").read_text().splitlines(keepends=True)
++        enhancer_hits = self.write(
++            "enhancer_hits", "chr1\t111\t115\tE1\t" + first + "chr1\t112\t115\tE2\t" + second,
++        )
++        gene_hits = self.write("gene_hits", "chr1\t180\t200\tG1\t" + second)
++        spec = importlib.util.spec_from_file_location("tTADlinks", ROOT / "code/tad/tTADlinks.py")
++        links = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(links)
++        links.panther_mapping = {"G1": "P1"}
++        output = self.result / "links"
++        links.TADlinks(gene_hits, enhancer_hits, output)
++        self.assertEqual(output.read_text(), "E2\tP1\tCaki2\t3\n")
++
++    def test_both_assays_required_and_failed_run_leaves_prior_results(self):
++        self.write("boundary.bed", f"chr1\t100\t221\t{BOUNDARY}\t0.8\n")
++        samples = self.write("samples.tsv", MANIFEST_HEADER + "btad\tsample1\tCaki2\tboundary.bed\n")
++        run = self.tadorder("--samples", samples)
++        self.assertEqual(run.returncode, 1)
++        self.assertIn("at least one btad and one ttad", run.stderr)
++
++        self.write("results/bTADorder", "previous boundary result\n")
++        self.write("results/tTADorder", "previous linear result\n")
++        self.write("linear.bed", "invalid record\n")
++        samples = self.write("samples.tsv", MANIFEST_HEADER + (
++            "btad\tsample1\tCaki2\tboundary.bed\n"
++            "ttad\tsample2\tCaki2\tlinear.bed\n"
++        ))
++        run = self.tadorder("--samples", samples)
++        self.assertEqual(run.returncode, 1)
++        self.assertIn("linear.bed:1: malformed ttad interval", run.stderr)
++        self.assertEqual((self.result / "bTADorder").read_text(), "previous boundary result\n")
++        self.assertEqual((self.result / "tTADorder").read_text(), "previous linear result\n")
++
++    def test_default_v7_filenames_keep_legacy_midpoints_and_unprefixed_key(self):
++        legacy_boundary = BOUNDARY.replace("hg38", "hg19")
++        legacy_linear = LINEAR.replace("hg38", "hg19")
++        self.write("tad/ENCFF274VJU.bed", f"chr1\t100\t221\t{legacy_boundary}\t0.8\n" * 2)
++        self.write("tad/ENCFF588KUZ.bed", f"chr1\t110\t211\t{legacy_linear}\t1\n")
++        run = self.tadorder()
++        self.assertEqual(run.returncode, 0, run.stderr)
++        self.assertEqual((self.result / "bTADorder").read_text(), f"chr1\t110\t211\t{legacy_boundary}\t0.8|Caki2\n")
++        self.assertEqual((self.result / "tTADorder").read_text(), f"chr1\t110\t211\t{legacy_linear}\t1|Caki2\n")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_v11_pipeline.py b/tests/test_v11_pipeline.py
+new file mode 100644
+index 0000000..00e9b5e
+--- /dev/null
++++ b/tests/test_v11_pipeline.py
+@@ -0,0 +1,162 @@
++import importlib.util
++import json
++from pathlib import Path
++import shutil
++import tempfile
++import unittest
++from unittest.mock import patch
++
++import run_peregrine_v11 as runner
++
++
++def write_fixture(root):
++    def write(name, contents):
++        (root / name).write_text(contents, encoding="utf-8")
++        return name
++
++    attributes = 'gene_id "ENSG00000000001.2"; gene_type "protein_coding";'
++    write("genes.gtf", "##genome-build GRCh38\n"
++          f"chr1\tGENCODE\tgene\t2001\t2300\t.\t+\t.\t{attributes}\n"
++          f'chr1\tGENCODE\ttranscript\t2001\t2300\t.\t+\t.\t{attributes} transcript_id "ENST00000000001.1"; tag "MANE_Select";\n'
++          f"chr1\tGENCODE\texon\t2001\t2050\t.\t+\t.\t{attributes}\n")
++    write("chain.txt", "chain 1000 chr1 249250621 + 0 10000 chr1 248956422 + 1000 11000 1\n10000\n")
++    write("panther.tsv", "HUMAN|HGNC=1|UniProtKB=P00001\tENSG00000000001\n")
++    write("tissues.tsv", "31\tLung\n50\thES\n55\tK562\n65\tCaki2\n")
++    write("hgnc.tsv",
++          "HGNC ID\tStatus\tApproved symbol\tApproved name\tUniProt accession\tEnsembl gene ID\n"
++          "HGNC:1\tApproved\tGENE1\tGene 1\tP00001\tENSG00000000001\n")
++    write("enhancers.bed", "chr1\t2000\t2100\tE1\nchr1\t1010\t1040\tE-exon\n")
++    write("psychic.bed", "chr1\t1990\t2110\tGENE1:-1Kb:1e-6:1e-7:1:2\n")
++    write("mango.tsv", "chr1\t450\t900\tchr1\t1990\t2110\t20\t1e-6\n")
++    write("btad.bed", "chr1\t0\t3600\tbound1|hg19|chr1:0-100___bound2|hg19|chr1:3500-3600\t0.8\n")
++    write("ttad.bed", "chr1\t0\t3600\ttad1|hg19|chr1:0-3600\t1000\n")
++    (root / "gtex").mkdir()
++    manifest = {
++        "gtf": "genes.gtf", "gtex": "gtex", "panther": "panther.tsv", "tissues": "tissues.tsv",
++        "hgnc": "hgnc.tsv", "chain": "chain.txt",
++        "enhancers": {"path": "enhancers.bed", "assembly": "GRCh37"},
++        "psychic": [{"sample_id": "hES_original", "tissue": "hES", "path": "psychic.bed",
++                     "species": "human", "assembly": "GRCh37"}],
++        "btad": [{"sample_id": "b1", "tissue": "Caki2", "path": "btad.bed", "assembly": "GRCh37"}],
++        "ttad": [{"sample_id": "t1", "tissue": "Caki2", "path": "ttad.bed", "assembly": "GRCh37"}],
++        "chia": [{"sample_id": "K562_polr2a", "cell_type": "K562", "target_protein": "POLR2A",
++                  "path": "mango.tsv", "assembly": "GRCh37"}],
++    }
++    write("manifest.json", json.dumps(manifest))
++    return root / "manifest.json"
++
++
++def stage_fixture_pairs(source, destination):
++    (destination / "Lung.signif_variant_gene_pairs.bed").write_text(
++        "chr1\t3051\t3051\tchr1_3051_A_G_b38\tENSG00000000001.2_0.001_Lung\n"
++        "chr1\t2030\t2030\tchr1_2030_A_G_b38\tENSG00000000001.2_0.002_Lung\n",
++        encoding="utf-8",
++    )
++    return {"Lung": 2}
++
++
++def assert_links(test, results):
++    gene = "HUMAN|HGNC=1|UniProtKB=P00001"
++    expected = {
++        "eQTL/linksDBeqtl": f"E1\t{gene}\tchr1_3051_A_G_b38\t0.001\t31\t2\n",
++        "heirarchicalTAD/PSYCHIClinksDB": f"E1\t{gene}\t50\t1e-6\t4\n",
++        "chia_pet/linksDBchia": f"E1\t{gene}\t55\t1\n",
++        "tad/linksDBtad": f"E1\t{gene}\t65\t3\n",
++    }
++    for name, expected_content in expected.items():
++        test.assertEqual((results / name).read_text(), expected_content, name)
++
++
++class PipelineTests(unittest.TestCase):
++    def test_postrun_rows_use_shared_reference_ids(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            manifest = write_fixture(root)
++            run = root / "run"
++            with patch.object(runner.gtex_v11, "prepare_gtex_v11", stage_fixture_pairs):
++                runner.prepare(manifest, run)
++            output = root / "results"
++            for filename in (
++                "eQTL/linksDBeqtl", "eQTL/linksDBnumeqtl", "heirarchicalTAD/PSYCHIClinksDB",
++                "chia_pet/linksDBchia", "tad/linksDBtad",
++            ):
++                path = output / filename
++                path.parent.mkdir(exist_ok=True, parents=True)
++                path.touch()
++            summary = output / "eQTL/linksDBnumeqtl"
++            summary.write_text("enhancer\tgene\ttissue\tnumber_of_eQTL\tassay\n")
++            tad = output / "tad/linksDBtad"
++            tad.write_text("E1\tHUMAN|HGNC=1|UniProtKB=P00001\t65\t3\n")
++            self.assertEqual(runner.validate_links(run / "prepared", output)["tad/linksDBtad"], 1)
++            tad.write_text("UNKNOWN\tHUMAN|HGNC=1|UniProtKB=P00001\t65\t3\n")
++            with self.assertRaisesRegex(ValueError, "unknown enhancer"):
++                runner.validate_links(run / "prepared", output)
++
++    def test_stages_same_locus_and_detects_untracked_changes(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            manifest = write_fixture(root)
++            run = root / "run"
++            with patch.object(runner.gtex_v11, "prepare_gtex_v11", stage_fixture_pairs):
++                runner.prepare(manifest, run)
++            report = runner.check(run)
++            prepared = run / "prepared"
++            self.assertEqual(report["gtex_pairs_per_tissue"], {"Lung": 2})
++            self.assertEqual(report["tracks"]["enhancers"]["counts"]["kept"], 2)
++            self.assertEqual((prepared / "CREbedDBenhancers_10092018").read_text(),
++                             "chr1\t3000\t3100\tE1\nchr1\t2010\t2040\tE-exon\n")
++            self.assertEqual((prepared / "tad/TSSgenesbed").read_text(),
++                             "chr1\t1400\t2000\tENSG00000000001\n")
++            self.assertIn("chr1:4500-4600", (prepared / "tad/domains/btad-b1.bed").read_text())
++            self.assertEqual((prepared / "heirarchicalTAD/data/hES_original.bed").read_text().split("\t")[:3],
++                             ["chr1", "2990", "3110"])
++            self.assertEqual((prepared / "chia_pet/mango/K562_polr2a.mango").read_text().split("\t")[:6],
++                             ["chr1", "1450", "1900", "chr1", "2990", "3110"])
++            self.assertEqual((root / "enhancers.bed").read_text().split("\t")[:3], ["chr1", "2000", "2100"])
++            with (prepared / "CREbedDBenhancers_10092018").open("a") as changed:
++                changed.write("chr1\t1\t2\tstray\n")
++            with self.assertRaisesRegex(ValueError, "changed after validation"):
++                runner.check(run)
++
++    def test_rejects_mouse_and_missing_chain(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            path = write_fixture(root)
++            manifest = json.loads(path.read_text())
++            run = root / "run"
++            manifest["psychic"][0]["species"] = "mouse"
++            path.write_text(json.dumps(manifest))
++            with self.assertRaisesRegex(ValueError, "explicitly declare species human"):
++                runner.prepare(path, run)
++            manifest["psychic"][0]["species"] = "human"
++            del manifest["chain"]
++            path.write_text(json.dumps(manifest))
++            with self.assertRaisesRegex(ValueError, "require the human hg19-to-hg38 chain"):
++                runner.prepare(path, run)
++            self.assertFalse(run.exists())
++
++    @unittest.skipUnless(
++        shutil.which("bedtools") and all(importlib.util.find_spec(package) for package in (
++            "pyarrow", "pandas", "numpy", "pybedtools", "pysam",
++        )),
++        "requires real BEDTools and the full Python dependencies",
++    )
++    def test_full_workflow_remaps_all_assays_and_retains_supported_links(self):
++        import pyarrow as pa
++        import pyarrow.parquet as pq
++
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary)
++            manifest = write_fixture(root)
++            pq.write_table(pa.table({
++                "variant_id": ["chr1_3051_A_G_b38", "chr1_2030_A_G_b38"],
++                "phenotype_id": ["ENSG00000000001.2"] * 2,
++                "pval_nominal": [0.001, 0.002],
++            }), root / "gtex/Lung.v11.eQTLs.signif_pairs.parquet")
++            run = root / "run"
++            self.assertEqual(runner.main(["all", str(manifest), str(run)]), 0)
++            assert_links(self, run / "results")
++
++
++if __name__ == "__main__":
++    unittest.main()

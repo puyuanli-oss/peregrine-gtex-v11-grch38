@@ -1,0 +1,47 @@
+{
+  "gtf": "references/gencode.v47.annotation.gtf.gz",
+  "gtex": "references/GTEx_Analysis_v11_eQTL.tar",
+  "panther": "references/pantherGeneList.txt",
+  "tissues": "references/tissues-v11.tsv",
+  "hgnc": "references/hgnc_complete_set.txt",
+  "chain": "references/hg19ToHg38.over.chain.gz",
+  "enhancers": {
+    "path": "final_grch38/coordinate_reference/CREbedDBenhancers.hg38.bed",
+    "assembly": "GRCh38",
+    "coordinates": "bed"
+  },
+  "psychic": [
+    {
+      "sample_id": "hES",
+      "tissue": "hES",
+      "species": "human",
+      "path": "references/psychic/hES.enh_1e-4.bed",
+      "assembly": "GRCh37"
+    }
+  ],
+  "btad": [
+    {
+      "sample_id": "Caki2_boundary",
+      "tissue": "Caki2",
+      "path": "references/encode/ENCFF274VJU.bed",
+      "assembly": "GRCh37"
+    }
+  ],
+  "ttad": [
+    {
+      "sample_id": "Caki2_linear",
+      "tissue": "Caki2",
+      "path": "references/encode/ENCFF588KUZ.bed",
+      "assembly": "GRCh37"
+    }
+  ],
+  "chia": [
+    {
+      "sample_id": "K562_POLR2A",
+      "cell_type": "K562",
+      "target_protein": "POLR2A",
+      "path": "references/mango/K562_POLR2A.interactions.fdr.mango",
+      "assembly": "GRCh37"
+    }
+  ]
+}
