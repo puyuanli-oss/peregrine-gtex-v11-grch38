@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent
 CODE = ROOT / "code"
 sys.path.insert(0, str(ROOT / "pre-processing"))
 
-from preprocess import annotations_v11, grch38_convert, gtex_v11
+from preprocess import annotations_v11, grch38_convert, gtex_v11, reference_mappings
 
 SAMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 REPORT_NAME = "preprocessing_manifest.json"
@@ -145,13 +145,16 @@ def prepare(manifest, run):
         raise ValueError(f"Unknown input manifest keys: {', '.join(sorted(unknown))}")
     gtf = file_path(base, config.get("gtf"), "gtf")
     gtex = file_path(base, config.get("gtex"), "gtex", directory=True)
-    panther = file_path(base, config.get("panther"), "panther")
+    panther = file_path(base, config.get("panther", str(reference_mappings.BUNDLED_PANTHER)), "panther")
     tissue_path = file_path(base, config.get("tissues"), "tissues")
     tissues = load_tissues(tissue_path)
-    if ("hgnc" in config) == ("uniprot" in config):
-        raise ValueError("Supply exactly one of hgnc (HGNC TSV) or uniprot (UniProt ID mapping)")
+    if "hgnc" in config and "uniprot" in config:
+        raise ValueError("Supply only one of hgnc (HGNC TSV) or uniprot (UniProt ID mapping)")
     mapping_type = "hgnc" if "hgnc" in config else "uniprot"
-    mapping_path = file_path(base, config[mapping_type], mapping_type)
+    mapping_path = file_path(base, config.get(mapping_type, str(reference_mappings.BUNDLED_UNIPROT)), mapping_type)
+    reference_mappings.verify_bundled(panther)
+    if mapping_type == "uniprot":
+        reference_mappings.verify_bundled(mapping_path)
     enhancers = coordinate_source(config.get("enhancers"), base, "enhancers")
     psychic = samples(config, "psychic", tissues, base, "tissue")
     btad = samples(config, "btad", tissues, base, "tissue")
@@ -177,10 +180,24 @@ def prepare(manifest, run):
         ):
             directory.mkdir(parents=True)
         shutil.copyfile(manifest, work / "input_manifest.json")
-        shutil.copyfile(panther, inputs / "pantherGeneList.txt")
+        panther_counts, ensembl_pairs, hgnc_pairs = reference_mappings.stage_panther(
+            panther, inputs / "pantherGeneList.txt",
+            inputs / "heirarchicalTAD" / reference_mappings.CANDIDATE_NAME,
+            rejects / "panther_ambiguous_ensg.tsv",
+        )
         shutil.copyfile(tissue_path, inputs / "tissuetable_10092018.txt")
-        mapping_output = "hgnc.tsv" if mapping_type == "hgnc" else "UP000005640_9606.idmapping"
-        shutil.copyfile(mapping_path, inputs / "heirarchicalTAD" / mapping_output)
+        mapping_counts = {"panther": panther_counts}
+        if mapping_type == "hgnc":
+            shutil.copyfile(mapping_path, inputs / "heirarchicalTAD/hgnc.tsv")
+        else:
+            mapping_counts["uniprot"] = reference_mappings.stage_uniprot(
+                mapping_path, inputs / "heirarchicalTAD/UP000005640_9606.idmapping",
+                ensembl_pairs, hgnc_pairs,
+                require_agreement=(
+                    panther == reference_mappings.BUNDLED_PANTHER
+                    and mapping_path == reference_mappings.BUNDLED_UNIPROT
+                ),
+            )
 
         tracks = {"enhancers": stage_track(
             enhancers, "enhancer", inputs / "CREbedDBenhancers_10092018",
@@ -248,6 +265,7 @@ def prepare(manifest, run):
         report = {
             "schema": 1, "assembly": "GRCh38", "gtex_release": "v11",
             "mapping_type": mapping_type, "references": references, "tracks": tracks,
+            "reference_mappings": mapping_counts,
             "annotations": annotation_counts, "gtex_pairs_per_tissue": gtex_counts,
             "prepared_files": {
                 str(path.relative_to(inputs)): digest(path)
@@ -294,6 +312,11 @@ def validate_links(inputs, output):
         enhancers = {line.rstrip("\r\n").split("\t")[3] for line in source}
     with (inputs / "pantherGeneList.txt").open(encoding="utf-8") as source:
         genes = {line.split("\t", 1)[0] for line in source}
+    psychic_genes = genes
+    candidates = inputs / "heirarchicalTAD" / reference_mappings.CANDIDATE_NAME
+    if candidates.is_file():
+        with candidates.open(encoding="utf-8") as source:
+            psychic_genes = {line.split("\t", 1)[0] for line in source}
     tissues = set(load_tissues(inputs / "tissuetable_10092018.txt").values())
 
     layouts = [EQTL_DETAIL, EQTL_SUMMARY, *(options[0] for name, options in ASSAYS.items() if name != "eQTL")]
@@ -308,8 +331,9 @@ def validate_links(inputs, output):
             if observed != layout.header:
                 raise ValueError(f"{layout.path}: missing expected header")
         count = 0
+        eligible_genes = psychic_genes if layout.assay == "4" else genes
         for enhancer, gene, tissue in read_keys(path, layout):
-            if enhancer not in enhancers or gene not in genes or tissue not in tissues:
+            if enhancer not in enhancers or gene not in eligible_genes or tissue not in tissues:
                 raise ValueError(f"{layout.path}: unknown enhancer, PANTHER gene or tissue ID: {enhancer}, {gene}, {tissue}")
             count += 1
         counts[layout.path] = count
@@ -374,7 +398,7 @@ def main(argv=None):
         if args.command == "check":
             check(run)
             print(f"Verified prepared GRCh38 input inventory and checksums: {run}")
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, ImportError) as error:
+    except (OSError, EOFError, ValueError, RuntimeError, subprocess.CalledProcessError, ImportError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     return 0

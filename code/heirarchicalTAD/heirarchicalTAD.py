@@ -262,7 +262,9 @@ def run_samples(root, manifest, hgnc, tissue_map):
     samples = load_samples(manifest, tissue_map)
     records = hgnc_records(hgnc) if hgnc else uniprot_records(Path('heirarchicalTAD/UP000005640_9606.idmapping'))
     normalized = root / 'resultsHGNC.txt'
-    resolved = approve_symbol_links(records, v11_panther_lookup(Path('pantherGeneList.txt')), normalized)
+    candidates = Path('heirarchicalTAD/pantherGeneCandidates.tsv')
+    panther_source = candidates if candidates.is_file() else Path('pantherGeneList.txt')
+    resolved = approve_symbol_links(records, v11_panther_lookup(panther_source), normalized)
     db_files = []
     for sample, (tissue, path) in samples.items():
         folder = root / 'samples' / sample

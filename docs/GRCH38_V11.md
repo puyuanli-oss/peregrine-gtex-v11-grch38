@@ -10,13 +10,15 @@ Copy `peregrine_v11.inputs.example.json` and enter the paths and assemblies of y
 | --- | --- |
 | `gtf` | Human GENCODE v47 GRCh38 GTF or GTF.gz. The parser checks the build in the header and canonical chromosome bounds. GENCODE v47 corresponds to the GTEx v11 gene annotation. |
 | `gtex` | Published GTEx v11 cis-eQTL TAR or an extracted directory of `*.v11.eQTLs.signif_pairs.parquet`. The reader recurses through subdirectories and requires exactly one member per selected tissue. |
-| `panther`, `tissues` | Same PANTHER-to-stable-ENSG crosswalk across assays. Start the tissue TSV from `code/tissuetable_10092018.txt`; preserve existing IDs and curate missing v11 names against your chosen tissue catalog. The program stops on missing v11 tissues or duplicate v11 tissue codes. |
-| `hgnc` or `uniprot` | One approved HGNC TSV or a UniProt ID mapping TSV for PSYCHIC. The original HGNC export and the current HGNC complete-set header layouts are accepted. |
+| `panther`, `tissues` | Omit `panther` to use the bundled PANTHER 20 mapping, or give a plain-text or gzip override. Start the required tissue TSV from `code/tissuetable_10092018.txt` and preserve existing tissue IDs while adding any missing v11 tissues. |
+| `hgnc` or `uniprot` | Omit both to use the bundled human UniProt file for PSYCHIC. To override it, specify an approved HGNC TSV or a UniProt ID mapping in plain text or gzip format. The HGNC reader accepts the original export and the current HGNC complete-set header layouts. |
 | `enhancers` | Headerless BED4 with durable enhancer IDs. To compare against your converted v7 archive, one option is its `final_grch38/coordinate_reference/CREbedDBenhancers.hg38.bed`, declared as GRCh38. |
 | `psychic` | One or more human BED4 samples, with explicit `sample_id`, `tissue` and `species`. Keep the original gene-symbol and p-value field. |
 | `btad`, `ttad` | One or more BED5 samples of each format, with explicit `sample_id` and `tissue`. bTAD names contain both boundary intervals as `name|build|chr:start-end___name|build|chr:start-end`. tTAD accepts an ordinary name or a single embedded interval. |
 | `chia` | One or more significant eight-column MANGO interaction files, with explicit `sample_id`, `cell_type` and `target_protein`. Column 7 is PET count. Column 8 is the stored probability. |
 | `chain` | UCSC `hg19ToHg38.over.chain.gz` when any coordinate input is declared GRCh37. The launcher checks the primary chromosome sizes in the chain headers and the chr1 direction. |
+
+The [bundled reference notes](../reference-data/README.md) describe the supplied files, the ambiguity policy, and the GitHub update steps. Remove existing `panther` and `hgnc` or `uniprot` entries from your manifest to select the bundled pair for a new run.
 
 Every coordinate-bearing track declares `path` and `assembly`. Supply `GRCh37` or `GRCh38`, or the corresponding `hg19` or `hg38` alias. The default input convention is `coordinates: "bed"` for zero-based half-open intervals. Use `"one-based-closed"` only if the source uses that convention. ENCODE entries can declare `embedded_coordinates` if the coordinates in their names use a different convention. For a BED6 or larger input, explicitly prepare the required columns while retaining the metadata the assay reads.
 
